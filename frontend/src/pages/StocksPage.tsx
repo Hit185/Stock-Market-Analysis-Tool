@@ -3,8 +3,8 @@ import { useNavigate } from "react-router-dom";
 import { ArrowDownRight, ArrowUpRight, Flame, Plus, Search, Sparkles, TrendingDown, TrendingUp } from "lucide-react";
 import { getCharts } from "../api";
 import { CompareChart } from "../components/CompareChart";
-import type { ChartsResponse, DashboardResponse, StockSnapshot, Timeframe } from "../types";
-import { fmtInr, fmtSignedPct, fmtVolume } from "../utils/format";
+import type { ChartsResponse, DashboardResponse, Timeframe } from "../types";
+import { fmtFixed, fmtInr, fmtSignedPct, fmtVolume } from "../utils/format";
 
 interface Props {
   dashboard: DashboardResponse | null;
@@ -37,10 +37,12 @@ export function StocksPage({ dashboard, symbols, onAddSymbol, onRemoveSymbol, lo
 
   const summary = useMemo(() => {
     if (!equities.length) return null;
-    const topGainer = [...equities].sort((a, b) => b.change_pct - a.change_pct)[0];
-    const topLoser = [...equities].sort((a, b) => a.change_pct - b.change_pct)[0];
-    const highVol = [...equities].sort((a, b) => b.volatility.daily_pct - a.volatility.daily_pct)[0];
-    const mostActive = [...equities].sort((a, b) => b.volume - a.volume)[0];
+    const topGainer = [...equities].sort((a, b) => (b.change_pct ?? 0) - (a.change_pct ?? 0))[0];
+    const topLoser = [...equities].sort((a, b) => (a.change_pct ?? 0) - (b.change_pct ?? 0))[0];
+    const highVol = [...equities].sort(
+      (a, b) => (b.volatility?.daily_pct ?? 0) - (a.volatility?.daily_pct ?? 0)
+    )[0];
+    const mostActive = [...equities].sort((a, b) => (b.volume ?? 0) - (a.volume ?? 0))[0];
     return { topGainer, topLoser, highVol, mostActive };
   }, [equities]);
 
@@ -48,18 +50,18 @@ export function StocksPage({ dashboard, symbols, onAddSymbol, onRemoveSymbol, lo
     const q = search.trim().toLowerCase();
     const list = equities.filter((s) => {
       if (q && !s.symbol.toLowerCase().includes(q) && !s.name.toLowerCase().includes(q)) return false;
-      if (filter === "bullish" && s.change_pct < 0 && s.technicals.score <= 0.1) return false;
-      if (filter === "bearish" && s.change_pct >= 0) return false;
-      if (filter === "high_vol" && s.volatility.daily_pct < 2.0) return false;
+      if (filter === "bullish" && (s.change_pct ?? 0) < 0 && (s.technicals?.score ?? 0) <= 0.1) return false;
+      if (filter === "bearish" && (s.change_pct ?? 0) >= 0) return false;
+      if (filter === "high_vol" && (s.volatility?.daily_pct ?? 0) < 2.0) return false;
       return true;
     });
     const activeSort = filter === "most_active" ? "volume" : sortBy;
     return [...list].sort((a, b) => {
-      if (activeSort === "volatility") return b.volatility.daily_pct - a.volatility.daily_pct;
-      if (activeSort === "volume") return b.volume - a.volume;
-      if (activeSort === "ltp") return b.ltp - a.ltp;
-      if (activeSort === "change_pct") return b.change_pct - a.change_pct;
-      return b.turnover_cr - a.turnover_cr;
+      if (activeSort === "volatility") return (b.volatility?.daily_pct ?? 0) - (a.volatility?.daily_pct ?? 0);
+      if (activeSort === "volume") return (b.volume ?? 0) - (a.volume ?? 0);
+      if (activeSort === "ltp") return (b.ltp ?? 0) - (a.ltp ?? 0);
+      if (activeSort === "change_pct") return (b.change_pct ?? 0) - (a.change_pct ?? 0);
+      return (b.turnover_cr ?? 0) - (a.turnover_cr ?? 0);
     });
   }, [equities, search, filter, sortBy]);
 
@@ -164,9 +166,9 @@ export function StocksPage({ dashboard, symbols, onAddSymbol, onRemoveSymbol, lo
             label="Highest Volatility"
             icon={<Flame className="h-4 w-4 text-[var(--accent)]" />}
             symbol={summary.highVol.symbol}
-            name={`${summary.highVol.volatility.tier} · ATR ₹${fmtInr(summary.highVol.volatility.atr)}`}
-            metric={`${summary.highVol.volatility.daily_pct.toFixed(2)}%`}
-            badge={`Range ${summary.highVol.day_range_pct.toFixed(2)}%`}
+            name={`${summary.highVol.volatility?.tier || "Moderate"} · ATR ₹${fmtInr(summary.highVol.volatility?.atr)}`}
+            metric={`${fmtFixed(summary.highVol.volatility?.daily_pct)}%`}
+            badge={`Range ${fmtFixed(summary.highVol.day_range_pct)}%`}
             tone="accent"
             onClick={() => navigate(`/stock/${summary.highVol.symbol}`)}
           />
@@ -174,9 +176,9 @@ export function StocksPage({ dashboard, symbols, onAddSymbol, onRemoveSymbol, lo
             label="Most Active Traders"
             icon={<Sparkles className="h-4 w-4 text-[var(--accent)]" />}
             symbol={summary.mostActive.symbol}
-            name={`Peak window: ${summary.mostActive.activity.peak_15m_window}`}
+            name={`Peak window: ${summary.mostActive.activity?.peak_15m_window || "N/A"}`}
             metric={fmtVolume(summary.mostActive.volume)}
-            badge={`Spike ${summary.mostActive.activity.peak_volume_surge_x.toFixed(1)}x`}
+            badge={`Spike ${fmtFixed(summary.mostActive.activity?.peak_volume_surge_x, 1, "1.0")}x`}
             tone="neutral"
             onClick={() => navigate(`/stock/${summary.mostActive.symbol}`)}
           />
@@ -263,16 +265,13 @@ export function StocksPage({ dashboard, symbols, onAddSymbol, onRemoveSymbol, lo
             </thead>
             <tbody className="divide-y divide-[var(--border-hairline)]">
               {filteredRows.map((s) => {
-                const isUp = s.change_pct >= 0;
+                const isUp = (s.change_pct ?? 0) >= 0;
                 const isCompared = compareList.includes(s.symbol);
-                const pos = Math.max(4, Math.min(96, s.day_range_pos_pct));
+                const pos = Math.max(4, Math.min(96, s.day_range_pos_pct ?? 50));
                 const isCustom = !["HDFCBANK", "SBIN", "TATASTEEL", "TMCV", "TMPV", "RPOWER"].includes(s.symbol);
 
                 return (
-                  <tr
-                    key={s.symbol}
-                    className="transition-colors hover:bg-[var(--bg-hover)]"
-                  >
+                  <tr key={s.symbol} className="transition-colors hover:bg-[var(--bg-hover)]">
                     <td className="px-5 py-3.5">
                       <button
                         onClick={() => navigate(`/stock/${s.symbol}`)}
@@ -302,9 +301,7 @@ export function StocksPage({ dashboard, symbols, onAddSymbol, onRemoveSymbol, lo
 
                     <td className="px-4 py-3.5 text-right">
                       <div className="mono font-bold">₹{fmtInr(s.ltp)}</div>
-                      <div className="mono text-[11px] text-[var(--text-muted)]">
-                        Prev ₹{fmtInr(s.prev_close)}
-                      </div>
+                      <div className="mono text-[11px] text-[var(--text-muted)]">Prev ₹{fmtInr(s.prev_close)}</div>
                     </td>
 
                     <td className="px-4 py-3.5 text-right">
@@ -317,7 +314,7 @@ export function StocksPage({ dashboard, symbols, onAddSymbol, onRemoveSymbol, lo
                         {fmtSignedPct(s.change_pct)}
                       </span>
                       <div className="mono mt-0.5 text-[11px] text-[var(--text-muted)]">
-                        {s.change >= 0 ? "+" : ""}
+                        {(s.change ?? 0) >= 0 ? "+" : ""}
                         ₹{fmtInr(s.change)}
                       </div>
                     </td>
@@ -341,18 +338,18 @@ export function StocksPage({ dashboard, symbols, onAddSymbol, onRemoveSymbol, lo
                     </td>
 
                     <td className="px-4 py-3.5 text-right">
-                      <div className="mono font-semibold">{s.volatility.daily_pct.toFixed(2)}%</div>
+                      <div className="mono font-semibold">{fmtFixed(s.volatility?.daily_pct)}%</div>
                       <div className="text-[11px] text-[var(--text-muted)]">
-                        {s.volatility.tier} · ATR ₹{fmtInr(s.volatility.atr)}
+                        {s.volatility?.tier || "Moderate"} · ATR ₹{fmtInr(s.volatility?.atr)}
                       </div>
                     </td>
 
                     <td className="px-4 py-3.5">
                       <div className="mono text-xs font-semibold text-[var(--text-primary)]">
-                        {s.activity.peak_15m_window}
+                        {s.activity?.peak_15m_window || "N/A"}
                       </div>
                       <div className="text-[11px] text-[var(--text-muted)]">
-                        Spike @ {s.activity.peak_bar_time} ({s.activity.peak_volume_surge_x.toFixed(1)}x)
+                        Spike @ {s.activity?.peak_bar_time || "N/A"} ({fmtFixed(s.activity?.peak_volume_surge_x, 1, "1.0")}x)
                       </div>
                     </td>
 
@@ -402,7 +399,7 @@ export function StocksPage({ dashboard, symbols, onAddSymbol, onRemoveSymbol, lo
           <div>
             <h2 className="font-display text-base font-bold">Compare 2+ Stocks (% Return)</h2>
             <p className="text-xs text-[var(--text-muted)]">
-              Toggle “+ Compare” in the table above or pick timeframe intervals (`1m`, `5m`, `30m`, `1D`).
+              Toggle “+ Compare” in the table above or pick timeframe intervals (1m, 5m, 30m, 1D).
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-1.5">
@@ -429,7 +426,7 @@ export function StocksPage({ dashboard, symbols, onAddSymbol, onRemoveSymbol, lo
         )}
       </div>
 
-      {/* Top Market Gainers & Bearish Losers + Busiest Trading Hours */}
+      {/* Top Market Gainers & Bearish Losers */}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <MoversCard
           title="Broader NSE Bullish Leaders"
@@ -477,10 +474,7 @@ function HighlightCard({
           : "tp-subtle text-[var(--text-primary)]";
 
   return (
-    <button
-      onClick={onClick}
-      className="tp-card tp-card-hover cursor-pointer p-4 text-left"
-    >
+    <button onClick={onClick} className="tp-card tp-card-hover cursor-pointer p-4 text-left">
       <div className="mb-2 flex items-center justify-between text-xs font-semibold text-[var(--text-secondary)]">
         <span>{label}</span>
         {icon}
@@ -512,12 +506,9 @@ function MoversCard({
     <div className="tp-card p-5">
       <h3 className="mb-3 font-display text-sm font-bold">{title}</h3>
       <div className="divide-y divide-[var(--border-hairline)]">
-        {items.slice(0, 5).map((item) => (
+        {(items || []).slice(0, 5).map((item) => (
           <div key={item.symbol} className="flex items-center justify-between py-2.5 text-xs">
-            <button
-              onClick={() => onOpen(item.symbol)}
-              className="cursor-pointer text-left hover:text-[var(--accent)]"
-            >
+            <button onClick={() => onOpen(item.symbol)} className="cursor-pointer text-left hover:text-[var(--accent)]">
               <span className="font-display text-sm font-bold underline decoration-[var(--border-hairline)] underline-offset-4">
                 {item.symbol}
               </span>
@@ -535,7 +526,7 @@ function MoversCard({
             </div>
           </div>
         ))}
-        {!items.length && <div className="py-4 text-xs text-[var(--text-muted)]">No scanner items returned.</div>}
+        {!items?.length && <div className="py-4 text-xs text-[var(--text-muted)]">No scanner items returned.</div>}
       </div>
     </div>
   );

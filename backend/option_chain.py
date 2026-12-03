@@ -25,6 +25,11 @@ GROWW_OC_URLS: dict[str, str] = {
     "SENSEX": "https://groww.in/v1/api/option_chain_service/v1/option_chain/derivatives/sp-bse-sensex",
     "NIFTY": "https://groww.in/v1/api/option_chain_service/v1/option_chain/derivatives/nifty",
     "BANKNIFTY": "https://groww.in/v1/api/option_chain_service/v1/option_chain/derivatives/nifty-bank",
+    "FINNIFTY": "https://groww.in/v1/api/option_chain_service/v1/option_chain/derivatives/nifty-financial-services",
+    "HDFCBANK": "https://groww.in/v1/api/option_chain_service/v1/option_chain/derivatives/hdfc-bank-ltd",
+    "SBIN": "https://groww.in/v1/api/option_chain_service/v1/option_chain/derivatives/state-bank-of-india",
+    "TATASTEEL": "https://groww.in/v1/api/option_chain_service/v1/option_chain/derivatives/tata-steel-ltd",
+    "RELIANCE": "https://groww.in/v1/api/option_chain_service/v1/option_chain/derivatives/reliance-industries-ltd",
 }
 
 TV_SCANNER_URL = "https://scanner.tradingview.com/india/scan"
@@ -437,6 +442,7 @@ async def _fetch_groww_chain(symbol: str, expiry: str | None) -> dict[str, Any] 
 
     rows.sort(key=lambda r: r["strike"])
     is_bse = symbol == "SENSEX"
+    lot_map = {"SENSEX": 20, "NIFTY": 65, "BANKNIFTY": 30, "FINNIFTY": 25, "HDFCBANK": 550, "SBIN": 750, "TATASTEEL": 5500, "RELIANCE": 500}
     return {
         "symbol": symbol,
         "name": "BSE SENSEX" if is_bse else f"NSE {symbol}",
@@ -450,7 +456,7 @@ async def _fetch_groww_chain(symbol: str, expiry: str | None) -> dict[str, Any] 
         "day_change": day_change,
         "day_change_pct": day_change_pct,
         "india_vix": round(float(vix_data.get("ltp")), 2) if vix_data.get("ltp") else None,
-        "lot_size": int(expiry_dto.get("expiryLotSize") or (20 if is_bse else 65)),
+        "lot_size": int(expiry_dto.get("expiryLotSize") or lot_map.get(symbol, 1)),
         "expiries": expiries,
         "active_expiry": active_expiry,
         "active_expiry_label": _normalize_expiry_label(active_expiry),

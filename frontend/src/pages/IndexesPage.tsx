@@ -1,10 +1,10 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { ArrowDownRight, ArrowUpRight, Activity } from "lucide-react";
+import { Activity, ArrowDownRight, ArrowUpRight } from "lucide-react";
 import { getCharts, getIndexes } from "../api";
 import { CompareChart } from "../components/CompareChart";
 import type { ChartsResponse, IndexesResponse, Timeframe } from "../types";
-import { fmtInr, fmtSignedPct } from "../utils/format";
+import { fmtFixed, fmtInr, fmtSignedPct } from "../utils/format";
 
 const TIMEFRAMES: Timeframe[] = ["1m", "5m", "30m", "1d"];
 
@@ -88,8 +88,8 @@ export function IndexesPage({ tickCount }: { tickCount: number }) {
       {/* Primary Benchmarks Grid */}
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
         {(data?.indexes || []).map((idx) => {
-          const isUp = idx.change_pct >= 0;
-          const pos = Math.max(4, Math.min(96, idx.day_range_pos_pct));
+          const isUp = (idx.change_pct ?? 0) >= 0;
+          const pos = Math.max(4, Math.min(96, idx.day_range_pos_pct ?? 50));
           const isVix = idx.symbol === "INDIAVIX";
 
           return (
@@ -118,11 +118,11 @@ export function IndexesPage({ tickCount }: { tickCount: number }) {
 
               <div className="mt-4 flex items-baseline justify-between">
                 <span className="mono text-2xl font-extrabold">
-                  {isVix ? idx.ltp.toFixed(2) : fmtInr(idx.ltp)}
+                  {isVix ? fmtFixed(idx.ltp) : fmtInr(idx.ltp)}
                 </span>
                 <span className="mono text-xs text-[var(--text-secondary)]">
-                  {idx.change >= 0 ? "+" : ""}
-                  {idx.change.toFixed(2)} vs Prev {fmtInr(idx.prev_close)}
+                  {(idx.change ?? 0) >= 0 ? "+" : ""}
+                  {fmtFixed(idx.change)} vs Prev {fmtInr(idx.prev_close)}
                 </span>
               </div>
 
@@ -144,8 +144,8 @@ export function IndexesPage({ tickCount }: { tickCount: number }) {
               </div>
 
               <div className="mt-4 flex items-center justify-between border-t border-[var(--border-hairline)] pt-3 text-xs text-[var(--text-secondary)]">
-                <span>Vol: {idx.volatility.daily_pct.toFixed(2)}%</span>
-                <span>Peak: {idx.activity.peak_15m_window}</span>
+                <span>Vol: {fmtFixed(idx.volatility?.daily_pct)}%</span>
+                <span>Peak: {idx.activity?.peak_15m_window || "N/A"}</span>
                 <span className="font-semibold text-[var(--accent)]">Open Analysis →</span>
               </div>
             </button>
@@ -192,12 +192,9 @@ export function IndexesPage({ tickCount }: { tickCount: number }) {
           </div>
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
             {data.sectoral.map((sec) => {
-              const up = sec.change_pct >= 0;
+              const up = (sec.change_pct ?? 0) >= 0;
               return (
-                <div
-                  key={sec.name}
-                  className={`rounded-xl border p-3 ${up ? "tp-pill-bull" : "tp-pill-bear"}`}
-                >
+                <div key={sec.name} className={`rounded-xl border p-3 ${up ? "tp-pill-bull" : "tp-pill-bear"}`}>
                   <div className="truncate text-[11px] font-bold uppercase tracking-wide">{sec.name}</div>
                   <div className="mono mt-1 text-base font-extrabold">{fmtInr(sec.last)}</div>
                   <div className="mono text-xs font-semibold">{fmtSignedPct(sec.change_pct)}</div>

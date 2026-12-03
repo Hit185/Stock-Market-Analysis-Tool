@@ -19,10 +19,10 @@ interface Props {
   height?: number;
 }
 
-export function CompareChart({ series, height = 340 }: Props) {
+export function CompareChart({ series = {}, height = 340 }: Props) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const { theme } = useTheme();
-  const entries = Object.values(series);
+  const entries = Object.values(series || {});
 
   useEffect(() => {
     const el = containerRef.current;
@@ -49,12 +49,13 @@ export function CompareChart({ series, height = 340 }: Props) {
         secondsVisible: false,
       },
       localization: {
-        priceFormatter: (p: number) => `${p >= 0 ? "+" : ""}${p.toFixed(2)}%`,
+        priceFormatter: (p: number) =>
+          typeof p === "number" && Number.isFinite(p) ? `${p >= 0 ? "+" : ""}${p.toFixed(2)}%` : "",
       },
     });
 
     entries.forEach((item, idx) => {
-      if (!item.bars?.length) return;
+      if (!item?.bars?.length) return;
       const color = SERIES_COLORS[idx % SERIES_COLORS.length];
       const line = chart.addLineSeries({
         color,
@@ -79,13 +80,18 @@ export function CompareChart({ series, height = 340 }: Props) {
       const base = sorted[0]?.open || sorted[0]?.close || 1;
 
       for (const b of sorted) {
+        if (!b || typeof b.ts !== "number" || typeof b.close !== "number") continue;
         const t = (b.ts + IST_OFFSET_SEC) as UTCTimestamp;
         if (seen.has(t as number)) continue;
         seen.add(t as number);
-        const pct = b.pct_from_start !== undefined ? b.pct_from_start : ((b.close - base) / base) * 100;
-        points.push({ time: t, value: Number(pct.toFixed(2)) });
+        const pct = typeof b.pct_from_start === "number" ? b.pct_from_start : ((b.close - base) / base) * 100;
+        if (Number.isFinite(pct)) {
+          points.push({ time: t, value: Number(pct.toFixed(2)) });
+        }
       }
-      line.setData(points);
+      if (points.length) {
+        line.setData(points);
+      }
     });
 
     chart.timeScale().fitContent();
@@ -106,7 +112,7 @@ export function CompareChart({ series, height = 340 }: Props) {
       <div className="mb-3 flex flex-wrap gap-3">
         {entries.map((item, idx) => {
           const lastBar = item.bars?.[item.bars.length - 1];
-          const pct = lastBar?.pct_from_start ?? 0;
+          const pct = typeof lastBar?.pct_from_start === "number" ? lastBar.pct_from_start : 0;
           return (
             <div key={item.symbol} className="tp-subtle flex items-center gap-2 rounded-lg px-2.5 py-1 text-xs">
               <span

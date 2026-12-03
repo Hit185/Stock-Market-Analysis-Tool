@@ -34,16 +34,14 @@ export interface SessionPhaseStat {
 }
 
 export interface MultiDaySummary {
-  date_ist: string;
+  date: string;
   open: number;
   high: number;
   low: number;
   close: number;
-  day_change_pct: number;
-  range_pct: number;
-  volatility_pct: number;
   volume: number;
-  peak_time_ist: string;
+  change_pct: number;
+  range_volatility_pct: number;
 }
 
 export interface StockSnapshot {
@@ -307,30 +305,34 @@ export interface StockDetailResponse {
 }
 
 export interface OptionContractPick {
-  type: "CE" | "PE";
-  contract_label: string;
+  contract: string;
   strike: number;
+  option_type: "CE" | "PE";
+  tier: string;
   ltp: number;
+  day_change_pct: number;
   ideal_buy_price: number;
-  buy_zone_low: number;
-  buy_zone_high: number;
-  spot_trigger: number;
+  entry_low: number;
+  entry_high: number;
   entry_status: "WAIT FOR DIP" | "IN BUY ZONE" | "BELOW SL" | string;
-  dip_pct: number;
+  distance_from_buy_pts: number;
+  distance_from_buy_pct: number;
   stop_loss: number;
+  risk_pct: number;
   target_1: number;
   target_2: number;
   target_3: number;
-  risk_reward: string;
-  lot_size: number;
-  lot_capital: number;
-  iv: number | null;
+  demand_spot: number;
+  demand_reason: string;
+  lot_cost: number;
+  max_risk_per_lot: number;
+  target_profit_per_lot: number;
   oi: number;
   chg_oi: number;
-  oi_buildup: string;
-  demand_reasons: string[];
-  score: number;
-  tag: string;
+  volume: number;
+  iv: number | null;
+  buy_pressure_pct: number | null;
+  spot_trigger: string;
 }
 
 export interface OptionChainResponse {
@@ -343,11 +345,10 @@ export interface OptionChainResponse {
   prev_close: number;
   day_change: number;
   day_change_pct: number;
+  lot_size: number;
   active_expiry: string;
   active_expiry_label: string;
   expiries: string[];
-  step: number;
-  lot_size: number;
   signals: {
     atm_strike: number;
     pcr_oi: number;
@@ -359,11 +360,23 @@ export interface OptionChainResponse {
     resistance_2: number;
     bias: string;
     confidence_pct: number;
-    verdict: string;
-    demand_profile?: {
-      buyer_demand_spot: number;
-      seller_supply_spot: number;
-      vwap_spot: number;
+    primary_side: string;
+    reasons: string[];
+    buy_setup?: {
+      entry_low: number;
+      entry_high: number;
+      stop_loss: number;
+      target_1: number;
+      target_2: number;
+      target_3: number;
+    };
+    sell_setup?: {
+      entry_low: number;
+      entry_high: number;
+      stop_loss: number;
+      target_1: number;
+      target_2: number;
+      target_3: number;
     };
     option_buying: {
       verdict: string;
@@ -371,6 +384,7 @@ export interface OptionChainResponse {
       momentum_score: number;
       theta_risk: string;
       short_covering_signal: string;
+      cues: string[];
       primary_picks: OptionContractPick[];
       best_ce: OptionContractPick | null;
       best_pe: OptionContractPick | null;
@@ -378,7 +392,6 @@ export interface OptionChainResponse {
   };
   rows: Array<{
     strike: number;
-    is_atm: boolean;
     ce: {
       ltp: number;
       oi: number;

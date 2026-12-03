@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { getDashboard } from "./api";
+import { ErrorBoundary } from "./components/ErrorBoundary";
 import { Navbar } from "./components/Navbar";
 import { SourcesModal } from "./components/SourcesModal";
 import { IndexesPage } from "./pages/IndexesPage";
@@ -74,25 +75,27 @@ function AppShell() {
       />
 
       <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6">
-        <Routes>
-          <Route path="/" element={<Navigate to="/stocks" replace />} />
-          <Route
-            path="/stocks"
-            element={
-              <StocksPage
-                dashboard={dashboard}
-                symbols={symbols}
-                onAddSymbol={handleAddSymbol}
-                onRemoveSymbol={handleRemoveSymbol}
-                loading={loading}
-              />
-            }
-          />
-          <Route path="/indexes" element={<IndexesPage tickCount={tickCount} />} />
-          <Route path="/options" element={<OptionPredictorPage tickCount={tickCount} />} />
-          <Route path="/stock/:symbol" element={<StockDetailPage tickCount={tickCount} />} />
-          <Route path="*" element={<Navigate to="/stocks" replace />} />
-        </Routes>
+        <ErrorBoundary>
+          <Routes>
+            <Route path="/" element={<Navigate to="/stocks" replace />} />
+            <Route
+              path="/stocks"
+              element={
+                <StocksPage
+                  dashboard={dashboard}
+                  symbols={symbols}
+                  onAddSymbol={handleAddSymbol}
+                  onRemoveSymbol={handleRemoveSymbol}
+                  loading={loading}
+                />
+              }
+            />
+            <Route path="/indexes" element={<IndexesPage tickCount={tickCount} />} />
+            <Route path="/options" element={<OptionPredictorPage tickCount={tickCount} />} />
+            <Route path="/stock/:symbol" element={<StockDetailPage tickCount={tickCount} />} />
+            <Route path="*" element={<Navigate to="/stocks" replace />} />
+          </Routes>
+        </ErrorBoundary>
       </main>
 
       <SourcesModal

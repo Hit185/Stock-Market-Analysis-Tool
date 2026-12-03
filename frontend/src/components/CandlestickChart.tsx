@@ -27,7 +27,7 @@ interface Props {
 const IST_OFFSET_SEC = 5 * 3600 + 30 * 60;
 
 export function CandlestickChart({
-  bars,
+  bars = [],
   prevClose,
   height = 420,
   supports = [],
@@ -68,7 +68,7 @@ export function CandlestickChart({
         secondsVisible: false,
       },
       localization: {
-        priceFormatter: (p: number) => `₹${p.toFixed(2)}`,
+        priceFormatter: (p: number) => (typeof p === "number" && Number.isFinite(p) ? `₹${p.toFixed(2)}` : ""),
       },
     });
 
@@ -92,9 +92,9 @@ export function CandlestickChart({
     const candleData: Array<{ time: Time; open: number; high: number; low: number; close: number }> = [];
     const volData: Array<{ time: Time; value: number; color: string }> = [];
 
-    const sorted = [...bars].sort((a, b) => a.ts - b.ts);
+    const sorted = [...(bars || [])].sort((a, b) => a.ts - b.ts);
     for (const b of sorted) {
-      // Shift to IST epoch so Lightweight Charts axis labels show exact IST clock time.
+      if (!b || typeof b.ts !== "number" || typeof b.close !== "number") continue;
       const t = (b.ts + IST_OFFSET_SEC) as UTCTimestamp;
       if (seenTs.has(t as number)) continue;
       seenTs.add(t as number);
@@ -120,7 +120,7 @@ export function CandlestickChart({
       chart.timeScale().fitContent();
     }
 
-    if (prevClose) {
+    if (typeof prevClose === "number" && Number.isFinite(prevClose) && prevClose > 0) {
       candleSeries.createPriceLine({
         price: prevClose,
         color: isDark ? "#78736A" : "#8F897E",
@@ -132,7 +132,8 @@ export function CandlestickChart({
     }
 
     if (showLevels) {
-      supports.slice(0, 2).forEach((s) => {
+      (supports || []).slice(0, 2).forEach((s) => {
+        if (!s || typeof s.price !== "number") return;
         candleSeries.createPriceLine({
           price: s.price,
           color: isDark ? "#22C55E" : "#0D8A5E",
@@ -143,7 +144,8 @@ export function CandlestickChart({
         });
       });
 
-      resistances.slice(0, 2).forEach((r) => {
+      (resistances || []).slice(0, 2).forEach((r) => {
+        if (!r || typeof r.price !== "number") return;
         candleSeries.createPriceLine({
           price: r.price,
           color: isDark ? "#F25C5C" : "#CF3636",
@@ -154,7 +156,8 @@ export function CandlestickChart({
         });
       });
 
-      orderBlocks.slice(0, 2).forEach((ob) => {
+      (orderBlocks || []).slice(0, 2).forEach((ob) => {
+        if (!ob || typeof ob.midpoint !== "number") return;
         const isBull = ob.type === "bullish";
         candleSeries.createPriceLine({
           price: ob.midpoint,
@@ -166,7 +169,7 @@ export function CandlestickChart({
         });
       });
 
-      if (entryPrice) {
+      if (typeof entryPrice === "number" && entryPrice > 0) {
         candleSeries.createPriceLine({
           price: entryPrice,
           color: "#D97706",
@@ -176,7 +179,7 @@ export function CandlestickChart({
           title: "Entry",
         });
       }
-      if (stopLoss) {
+      if (typeof stopLoss === "number" && stopLoss > 0) {
         candleSeries.createPriceLine({
           price: stopLoss,
           color: isDark ? "#F25C5C" : "#CF3636",
@@ -186,7 +189,7 @@ export function CandlestickChart({
           title: "Stop Loss",
         });
       }
-      if (target1) {
+      if (typeof target1 === "number" && target1 > 0) {
         candleSeries.createPriceLine({
           price: target1,
           color: isDark ? "#22C55E" : "#0D8A5E",

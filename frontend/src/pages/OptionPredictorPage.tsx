@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { ShieldAlert, TrendingDown, TrendingUp, Zap } from "lucide-react";
 import { getOptionBuyingPulse, getOptionChain } from "../api";
 import type { OptionChainResponse, OptionContractPick, OptionPulseResponse } from "../types";
-import { fmtInr, fmtOi, fmtSignedPct } from "../utils/format";
+import { fmtFixed, fmtInr, fmtOi, fmtSignedPct } from "../utils/format";
 
 const OC_PRESETS = [
   { symbol: "SENSEX", label: "BSE SENSEX" },
@@ -65,10 +65,13 @@ export function OptionPredictorPage({ tickCount }: { tickCount: number }) {
         ? ob?.best_pe || null
         : ob?.primary_picks?.[0] || ob?.best_ce || ob?.best_pe || null;
 
-  const maxOi = Math.max(
-    1,
-    ...(oc?.rows || []).flatMap((r) => [r.ce?.oi || 0, r.pe?.oi || 0])
-  );
+  const maxOi = Math.max(1, ...(oc?.rows || []).flatMap((r) => [r.ce?.oi || 0, r.pe?.oi || 0]));
+
+  const computeRR = (pick: OptionContractPick) => {
+    const risk = Math.max(0.1, pick.ideal_buy_price - pick.stop_loss);
+    const rew = Math.max(0, pick.target_2 - pick.ideal_buy_price);
+    return `1 : ${(rew / risk).toFixed(1)}`;
+  };
 
   return (
     <div className="space-y-6">
@@ -165,7 +168,7 @@ export function OptionPredictorPage({ tickCount }: { tickCount: number }) {
                 {pick && (
                   <div className="mt-3 grid grid-cols-5 gap-2 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)] p-2.5 text-center">
                     <div>
-                      <div className="text-[10px] text-[var(--text-muted)]">{pick.contract_label}</div>
+                      <div className="text-[10px] text-[var(--text-muted)]">{pick.contract}</div>
                       <div className="mono text-xs font-bold">CMP ₹{fmtInr(pick.ltp)}</div>
                     </div>
                     <div>
@@ -198,11 +201,7 @@ export function OptionPredictorPage({ tickCount }: { tickCount: number }) {
         </div>
       )}
 
-      {error && (
-        <div className="tp-pill-bear rounded-xl p-4 text-xs font-semibold">
-          {error}
-        </div>
-      )}
+      {error && <div className="tp-pill-bear rounded-xl p-4 text-xs font-semibold">{error}</div>}
 
       {loading && !oc ? (
         <div className="tp-card h-80 animate-pulse" />
@@ -216,9 +215,7 @@ export function OptionPredictorPage({ tickCount }: { tickCount: number }) {
                   <h2 className="font-display text-xl font-extrabold">
                     {oc.name} ({oc.exchange})
                   </h2>
-                  <span className="tp-subtle rounded-md px-2 py-0.5 text-xs font-bold">
-                    {oc.source}
-                  </span>
+                  <span className="tp-subtle rounded-md px-2 py-0.5 text-xs font-bold">{oc.source}</span>
                 </div>
                 <p className="mono mt-1 text-xs text-[var(--text-secondary)]">
                   Spot: {fmtInr(oc.spot)} ({fmtSignedPct(oc.day_change_pct)}) · ATM: {oc.signals.atm_strike} · Max Pain:{" "}
@@ -264,8 +261,8 @@ export function OptionPredictorPage({ tickCount }: { tickCount: number }) {
               <div className="mt-5 space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div className="flex flex-wrap items-center gap-2.5">
-                    <span className="font-display text-2xl font-extrabold">{activePick.contract_label}</span>
-                    <span className="tp-subtle rounded-md px-2.5 py-1 text-xs font-bold">{activePick.tag}</span>
+                    <span className="font-display text-2xl font-extrabold">{activePick.contract}</span>
+                    <span className="tp-subtle rounded-md px-2.5 py-1 text-xs font-bold">{activePick.tier}</span>
                     <span
                       className={`rounded-full px-3 py-1 text-xs font-extrabold ${
                         activePick.entry_status === "IN BUY ZONE"
@@ -280,10 +277,10 @@ export function OptionPredictorPage({ tickCount }: { tickCount: number }) {
                   </div>
                   <div className="text-right text-xs text-[var(--text-secondary)]">
                     <span className="mr-3">
-                      Risk:Reward <strong className="mono text-[var(--bull)]">{activePick.risk_reward}</strong>
+                      Risk:Reward (T2) <strong className="mono text-[var(--bull)]">{computeRR(activePick)}</strong>
                     </span>
                     <span>
-                      1 Lot Capital: <strong className="mono">₹{fmtInr(activePick.lot_capital, 0)}</strong>
+                      1 Lot Cost: <strong className="mono">₹{fmtInr(activePick.lot_cost, 0)}</strong>
                     </span>
                   </div>
                 </div>
@@ -293,21 +290,23 @@ export function OptionPredictorPage({ tickCount }: { tickCount: number }) {
                   <div className="tp-subtle rounded-xl p-3.5">
                     <div className="text-[11px] font-semibold text-[var(--text-muted)]">Market CMP</div>
                     <div className="mono mt-1 text-xl font-extrabold">₹{fmtInr(activePick.ltp)}</div>
-                    <div className="text-[11px] text-[var(--text-muted)]">Current premium</div>
+                    <div className="text-[11px] text-[var(--text-muted)]">
+                      {fmtFixed(activePick.distance_from_buy_pct, 1)}% vs Ideal
+                    </div>
                   </div>
 
                   <div className="tp-pill-accent rounded-xl p-3.5">
                     <div className="text-[11px] font-bold uppercase">Big-Buyer Entry</div>
                     <div className="mono mt-1 text-xl font-extrabold">₹{fmtInr(activePick.ideal_buy_price)}</div>
                     <div className="mono text-[10px]">
-                      Zone ₹{fmtInr(activePick.buy_zone_low)}–₹{fmtInr(activePick.buy_zone_high)}
+                      Zone ₹{fmtInr(activePick.entry_low)}–₹{fmtInr(activePick.entry_high)}
                     </div>
                   </div>
 
                   <div className="tp-pill-bear rounded-xl p-3.5">
                     <div className="text-[11px] font-bold uppercase">Stop Loss</div>
                     <div className="mono mt-1 text-xl font-extrabold">₹{fmtInr(activePick.stop_loss)}</div>
-                    <div className="text-[11px]">Below buyer defense</div>
+                    <div className="text-[11px]">Max risk ₹{fmtInr(activePick.max_risk_per_lot, 0)}/lot</div>
                   </div>
 
                   <div className="tp-pill-bull rounded-xl p-3.5">
@@ -333,18 +332,21 @@ export function OptionPredictorPage({ tickCount }: { tickCount: number }) {
                 <div className="tp-subtle rounded-xl p-4">
                   <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-xs">
                     <span className="font-bold text-[var(--text-primary)]">
-                      Why Big Buyers Are Positioned @ ₹{fmtInr(activePick.ideal_buy_price)} (Spot Trigger:{" "}
-                      {fmtInr(activePick.spot_trigger)})
+                      Spot Trigger: {activePick.spot_trigger} (Anchor {fmtInr(activePick.demand_spot, 0)})
                     </span>
                     <span className="text-[var(--text-muted)]">
-                      OI: {fmtOi(activePick.oi)} · Buildup: {activePick.oi_buildup} · Theta Risk: {ob?.theta_risk}
+                      OI: {fmtOi(activePick.oi)} · Chg OI: {fmtOi(activePick.chg_oi)} · Theta Risk:{" "}
+                      {ob?.theta_risk || "Moderate"}
                     </span>
                   </div>
-                  <ul className="space-y-1 text-xs text-[var(--text-secondary)]">
-                    {activePick.demand_reasons.map((r, i) => (
-                      <li key={i}>• {r}</li>
-                    ))}
-                  </ul>
+                  <p className="text-xs font-medium text-[var(--text-primary)]">{activePick.demand_reason}</p>
+                  {!!ob?.cues?.length && (
+                    <ul className="mt-2 space-y-1 text-xs text-[var(--text-secondary)]">
+                      {ob.cues.map((cue, i) => (
+                        <li key={i}>• {cue}</li>
+                      ))}
+                    </ul>
+                  )}
                 </div>
               </div>
             ) : (
@@ -365,11 +367,9 @@ export function OptionPredictorPage({ tickCount }: { tickCount: number }) {
               <div className="mono mt-2 text-xl font-extrabold text-[var(--bull)]">
                 S1: {oc.signals.support_1} · S2: {oc.signals.support_2}
               </div>
-              {oc.signals.demand_profile && (
-                <div className="mt-1 text-xs text-[var(--text-secondary)]">
-                  Intraday Buyer Zone Spot: {fmtInr(oc.signals.demand_profile.buyer_demand_spot)}
-                </div>
-              )}
+              <div className="mt-1 text-xs text-[var(--text-secondary)]">
+                Short covering cue: {ob?.short_covering_signal || "Neutral"}
+              </div>
             </div>
 
             <div className="tp-card p-4">
@@ -380,17 +380,22 @@ export function OptionPredictorPage({ tickCount }: { tickCount: number }) {
               <div className="mono mt-2 text-xl font-extrabold text-[var(--bear)]">
                 R1: {oc.signals.resistance_1} · R2: {oc.signals.resistance_2}
               </div>
-              {oc.signals.demand_profile && (
+              {oc.signals.buy_setup && (
                 <div className="mt-1 text-xs text-[var(--text-secondary)]">
-                  VWAP Spot Anchor: {fmtInr(oc.signals.demand_profile.vwap_spot)}
+                  Spot Buy Setup: {oc.signals.buy_setup.entry_low}–{oc.signals.buy_setup.entry_high} (T1{" "}
+                  {oc.signals.buy_setup.target_1})
                 </div>
               )}
             </div>
 
             <div className="tp-card p-4">
               <div className="text-xs font-semibold text-[var(--text-muted)]">Chain Structural Bias</div>
-              <div className="mt-2 font-display text-lg font-extrabold">{oc.signals.bias}</div>
-              <div className="mt-1 text-xs text-[var(--text-secondary)]">{oc.signals.verdict}</div>
+              <div className="mt-2 font-display text-lg font-extrabold">
+                {oc.signals.bias} ({oc.signals.confidence_pct}%)
+              </div>
+              <div className="mt-1 text-xs text-[var(--text-secondary)]">
+                {oc.signals.reasons?.[0] || ob?.verdict}
+              </div>
             </div>
           </div>
 
@@ -421,14 +426,15 @@ export function OptionPredictorPage({ tickCount }: { tickCount: number }) {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[var(--border-hairline)]">
-                  {oc.rows.map((row) => {
+                  {(oc.rows || []).map((row) => {
+                    const isAtm = row.strike === oc.signals.atm_strike;
                     const ceBar = Math.round(((row.ce?.oi || 0) / maxOi) * 100);
                     const peBar = Math.round(((row.pe?.oi || 0) / maxOi) * 100);
 
                     return (
                       <tr
                         key={row.strike}
-                        className={row.is_atm ? "bg-[var(--accent-bg)] font-semibold" : "hover:bg-[var(--bg-hover)]"}
+                        className={isAtm ? "bg-[var(--accent-bg)] font-semibold" : "hover:bg-[var(--bg-hover)]"}
                       >
                         <td className="px-3 py-2 text-right">
                           <div className="mono">{fmtOi(row.ce?.oi || 0)}</div>
@@ -451,7 +457,7 @@ export function OptionPredictorPage({ tickCount }: { tickCount: number }) {
 
                         <td className="mono px-4 py-2 text-center font-extrabold">
                           {row.strike.toLocaleString("en-IN")}
-                          {row.is_atm && (
+                          {isAtm && (
                             <span className="ml-1.5 rounded bg-[var(--accent)] px-1.5 py-0.5 text-[9px] font-bold text-white">
                               ATM
                             </span>

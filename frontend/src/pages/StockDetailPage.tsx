@@ -2,7 +2,6 @@ import { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import {
   ArrowLeft,
-  ArrowUpRight,
   ExternalLink,
   Layers,
   Newspaper,
@@ -12,7 +11,7 @@ import {
 import { getStockDetail } from "../api";
 import { CandlestickChart } from "../components/CandlestickChart";
 import type { OrderBlockZone, StockDetailResponse, Timeframe } from "../types";
-import { fmtInr, fmtSignedPct, fmtVolume } from "../utils/format";
+import { fmtFixed, fmtInr, fmtSignedPct, fmtVolume } from "../utils/format";
 
 const TIMEFRAMES: Timeframe[] = ["1m", "5m", "30m", "1d"];
 
@@ -76,11 +75,15 @@ export function StockDetailPage({ tickCount }: { tickCount: number }) {
   if (!detail) return null;
 
   const { stock, chart, news, order_blocks, support_resistance, prediction } = detail;
-  const isUp = stock.change_pct >= 0;
-  const allOrderBlocks: OrderBlockZone[] = [
-    ...order_blocks.bullish_blocks,
-    ...order_blocks.bearish_blocks,
-  ];
+  const isUp = (stock.change_pct ?? 0) >= 0;
+  const bullBlocks = order_blocks?.bullish_blocks || [];
+  const bearBlocks = order_blocks?.bearish_blocks || [];
+  const allOrderBlocks: OrderBlockZone[] = [...bullBlocks, ...bearBlocks];
+  const supports = support_resistance?.supports || [];
+  const resistances = support_resistance?.resistances || [];
+  const floor = support_resistance?.floor_pivots || { pp: 0, r1: 0, r2: 0, s1: 0, s2: 0 };
+  const multiDay = stock.activity?.multi_day_summary || [];
+
   const verdictTone =
     prediction.bias_score >= 22
       ? "tp-pill-bull"
@@ -88,13 +91,26 @@ export function StockDetailPage({ tickCount }: { tickCount: number }) {
         ? "tp-pill-bear"
         : "tp-pill-accent";
 
+  const slPct =
+    prediction.ideal_entry > 0
+      ? ((prediction.stop_loss - prediction.ideal_entry) / prediction.ideal_entry) * 100
+      : 0;
+  const t1Pct =
+    prediction.ideal_entry > 0
+      ? ((prediction.target_1 - prediction.ideal_entry) / prediction.ideal_entry) * 100
+      : 0;
+  const t2Pct =
+    prediction.ideal_entry > 0
+      ? ((prediction.target_2 - prediction.ideal_entry) / prediction.ideal_entry) * 100
+      : 0;
+
   return (
     <div className="space-y-6">
       {/* Header Bar */}
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="flex items-start gap-3">
           <button
-            onClick={() => navigate(-1)}
+            onClick={() => navigate("/stocks")}
             className="mt-1 flex cursor-pointer items-center gap-1 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-2 text-xs font-semibold text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
@@ -118,7 +134,7 @@ export function StockDetailPage({ tickCount }: { tickCount: number }) {
           <div className="mono text-3xl font-extrabold">₹{fmtInr(stock.ltp)}</div>
           <div className="mt-0.5 flex items-center justify-end gap-2 text-xs">
             <span className={`mono font-bold ${isUp ? "text-[var(--bull)]" : "text-[var(--bear)]"}`}>
-              {stock.change >= 0 ? "+" : ""}
+              {(stock.change ?? 0) >= 0 ? "+" : ""}
               ₹{fmtInr(stock.change)} ({fmtSignedPct(stock.change_pct)})
             </span>
             <span className="text-[var(--text-muted)]">Prev ₹{fmtInr(stock.prev_close)}</span>
@@ -130,13 +146,21 @@ export function StockDetailPage({ tickCount }: { tickCount: number }) {
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
         <StatTile label="Day Low" value={`₹${fmtInr(stock.low)}`} />
         <StatTile label="Day High" value={`₹${fmtInr(stock.high)}`} />
-        <StatTile label="Volatility (1D)" value={`${stock.volatility.daily_pct.toFixed(2)}%`} sub={stock.volatility.tier} />
-        <StatTile label="ATR (14)" value={`₹${fmtInr(stock.volatility.atr)}`} sub={`${stock.volatility.atr_pct.toFixed(2)}% of CMP`} />
-        <StatTile label="Volume" value={fmtVolume(stock.volume)} sub={`Turnover ₹${stock.turnover_cr} Cr`} />
+        <StatTile
+          label="Volatility (1D)"
+          value={`${fmtFixed(stock.volatility?.daily_pct)}%`}
+          sub={stock.volatility?.tier || "Moderate"}
+        />
+        <StatTile
+          label="ATR (14)"
+          value={`₹${fmtInr(stock.volatility?.atr)}`}
+          sub={`${fmtFixed(stock.volatility?.atr_pct)}% of CMP`}
+        />
+        <StatTile label="Volume" value={fmtVolume(stock.volume)} sub={`Turnover ₹${stock.turnover_cr ?? 0} Cr`} />
         <StatTile
           label="Peak Activity"
-          value={stock.activity.peak_15m_window}
-          sub={`Spike @ ${stock.activity.peak_bar_time}`}
+          value={stock.activity?.peak_15m_window || "N/A"}
+          sub={`Spike @ ${stock.activity?.peak_bar_time || "N/A"}`}
         />
       </div>
 
@@ -172,9 +196,7 @@ export function StockDetailPage({ tickCount }: { tickCount: number }) {
         <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <div className="tp-pill-accent rounded-xl p-3.5">
             <div className="text-[11px] font-bold uppercase tracking-wider">Best Buy / Entry Zone</div>
-            <div className="mono mt-1 text-xl font-extrabold">
-              ₹{fmtInr(prediction.ideal_entry)}
-            </div>
+            <div className="mono mt-1 text-xl font-extrabold">₹{fmtInr(prediction.ideal_entry)}</div>
             <div className="mono text-[11px]">
               Zone: ₹{fmtInr(prediction.entry_zone_low)} – ₹{fmtInr(prediction.entry_zone_high)}
             </div>
@@ -184,34 +206,28 @@ export function StockDetailPage({ tickCount }: { tickCount: number }) {
           <div className="tp-pill-bear rounded-xl p-3.5">
             <div className="text-[11px] font-bold uppercase tracking-wider">Stop Loss</div>
             <div className="mono mt-1 text-xl font-extrabold">₹{fmtInr(prediction.stop_loss)}</div>
-            <div className="mono text-[11px]">
-              Risk: {(((prediction.stop_loss - prediction.ideal_entry) / Math.max(prediction.ideal_entry, 1)) * 100).toFixed(2)}%
-            </div>
+            <div className="mono text-[11px]">Risk: {fmtFixed(slPct)}%</div>
             <p className="mt-1.5 text-[11px] opacity-90">{prediction.sl_reason}</p>
           </div>
 
           <div className="tp-pill-bull rounded-xl p-3.5">
             <div className="text-[11px] font-bold uppercase tracking-wider">Target 1</div>
             <div className="mono mt-1 text-xl font-extrabold">₹{fmtInr(prediction.target_1)}</div>
-            <div className="mono text-[11px]">
-              Move: {(((prediction.target_1 - prediction.ideal_entry) / Math.max(prediction.ideal_entry, 1)) * 100).toFixed(2)}%
-            </div>
+            <div className="mono text-[11px]">Move: {fmtFixed(t1Pct)}%</div>
             <p className="mt-1.5 text-[11px] opacity-90">{prediction.t1_reason}</p>
           </div>
 
           <div className="tp-pill-bull rounded-xl p-3.5">
             <div className="text-[11px] font-bold uppercase tracking-wider">Target 2</div>
             <div className="mono mt-1 text-xl font-extrabold">₹{fmtInr(prediction.target_2)}</div>
-            <div className="mono text-[11px]">
-              Move: {(((prediction.target_2 - prediction.ideal_entry) / Math.max(prediction.ideal_entry, 1)) * 100).toFixed(2)}%
-            </div>
+            <div className="mono text-[11px]">Move: {fmtFixed(t2Pct)}%</div>
             <p className="mt-1.5 text-[11px] opacity-90">{prediction.t2_reason}</p>
           </div>
         </div>
 
         {/* 4 Transparent Factors */}
         <div className="mt-4 grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-4">
-          {prediction.factors.map((f) => {
+          {(prediction.factors || []).map((f) => {
             const sigClass =
               f.signal === "Bullish" ? "tp-pill-bull" : f.signal === "Bearish" ? "tp-pill-bear" : "tp-subtle";
             return (
@@ -268,11 +284,11 @@ export function StockDetailPage({ tickCount }: { tickCount: number }) {
         </div>
 
         <CandlestickChart
-          bars={chart.bars}
-          prevClose={chart.prev_close}
+          bars={chart?.bars || []}
+          prevClose={chart?.prev_close}
           height={440}
-          supports={support_resistance.supports}
-          resistances={support_resistance.resistances}
+          supports={supports}
+          resistances={resistances}
           orderBlocks={allOrderBlocks}
           entryPrice={prediction.ideal_entry}
           stopLoss={prediction.stop_loss}
@@ -295,15 +311,13 @@ export function StockDetailPage({ tickCount }: { tickCount: number }) {
               <div className="mb-1.5 text-[11px] font-bold uppercase tracking-wider text-[var(--bull)]">
                 Bullish Demand Blocks (Buyers)
               </div>
-              {order_blocks.bullish_blocks.length ? (
+              {bullBlocks.length ? (
                 <div className="space-y-2">
-                  {order_blocks.bullish_blocks.map((ob, i) => (
+                  {bullBlocks.map((ob, i) => (
                     <div key={i} className="tp-subtle rounded-xl p-3 text-xs">
                       <div className="flex items-center justify-between gap-2">
                         <span className="font-bold">{ob.label}</span>
-                        <span className="tp-pill-bull rounded-md px-2 py-0.5 text-[10px] font-bold">
-                          {ob.status}
-                        </span>
+                        <span className="tp-pill-bull rounded-md px-2 py-0.5 text-[10px] font-bold">{ob.status}</span>
                       </div>
                       <div className="mono mt-1 font-bold text-[var(--bull)]">
                         ₹{fmtInr(ob.zone_low)} – ₹{fmtInr(ob.zone_high)}
@@ -321,15 +335,13 @@ export function StockDetailPage({ tickCount }: { tickCount: number }) {
               <div className="mb-1.5 text-[11px] font-bold uppercase tracking-wider text-[var(--bear)]">
                 Bearish Supply Blocks (Sellers)
               </div>
-              {order_blocks.bearish_blocks.length ? (
+              {bearBlocks.length ? (
                 <div className="space-y-2">
-                  {order_blocks.bearish_blocks.map((ob, i) => (
+                  {bearBlocks.map((ob, i) => (
                     <div key={i} className="tp-subtle rounded-xl p-3 text-xs">
                       <div className="flex items-center justify-between gap-2">
                         <span className="font-bold">{ob.label}</span>
-                        <span className="tp-pill-bear rounded-md px-2 py-0.5 text-[10px] font-bold">
-                          {ob.status}
-                        </span>
+                        <span className="tp-pill-bear rounded-md px-2 py-0.5 text-[10px] font-bold">{ob.status}</span>
                       </div>
                       <div className="mono mt-1 font-bold text-[var(--bear)]">
                         ₹{fmtInr(ob.zone_low)} – ₹{fmtInr(ob.zone_high)}
@@ -358,7 +370,7 @@ export function StockDetailPage({ tickCount }: { tickCount: number }) {
                 Overhead Resistance
               </div>
               <div className="space-y-2">
-                {[...support_resistance.resistances].reverse().map((r) => (
+                {[...resistances].reverse().map((r) => (
                   <div key={r.tag} className="tp-subtle flex items-center justify-between rounded-xl px-3 py-2 text-xs">
                     <div>
                       <span className="tp-pill-bear mr-2 rounded px-1.5 py-0.5 text-[10px] font-bold">{r.tag}</span>
@@ -366,7 +378,7 @@ export function StockDetailPage({ tickCount }: { tickCount: number }) {
                     </div>
                     <div className="text-right">
                       <div className="mono font-bold">₹{fmtInr(r.price)}</div>
-                      <div className="mono text-[10px] text-[var(--text-muted)]">+{r.distance_pct}%</div>
+                      <div className="mono text-[10px] text-[var(--text-muted)]">+{fmtFixed(r.distance_pct)}%</div>
                     </div>
                   </div>
                 ))}
@@ -386,7 +398,7 @@ export function StockDetailPage({ tickCount }: { tickCount: number }) {
                 Key Support Below
               </div>
               <div className="space-y-2">
-                {support_resistance.supports.map((s) => (
+                {supports.map((s) => (
                   <div key={s.tag} className="tp-subtle flex items-center justify-between rounded-xl px-3 py-2 text-xs">
                     <div>
                       <span className="tp-pill-bull mr-2 rounded px-1.5 py-0.5 text-[10px] font-bold">{s.tag}</span>
@@ -394,7 +406,7 @@ export function StockDetailPage({ tickCount }: { tickCount: number }) {
                     </div>
                     <div className="text-right">
                       <div className="mono font-bold">₹{fmtInr(s.price)}</div>
-                      <div className="mono text-[10px] text-[var(--text-muted)]">{s.distance_pct}%</div>
+                      <div className="mono text-[10px] text-[var(--text-muted)]">{fmtFixed(s.distance_pct)}%</div>
                     </div>
                   </div>
                 ))}
@@ -402,9 +414,8 @@ export function StockDetailPage({ tickCount }: { tickCount: number }) {
             </div>
 
             <div className="border-t border-[var(--border-hairline)] pt-3 text-[11px] text-[var(--text-muted)]">
-              Floor Pivots: S2 ₹{fmtInr(support_resistance.floor_pivots.s2)} · S1 ₹
-              {fmtInr(support_resistance.floor_pivots.s1)} · PP ₹{fmtInr(support_resistance.floor_pivots.pp)} · R1 ₹
-              {fmtInr(support_resistance.floor_pivots.r1)} · R2 ₹{fmtInr(support_resistance.floor_pivots.r2)}
+              Floor Pivots: S2 ₹{fmtInr(floor.s2)} · S1 ₹{fmtInr(floor.s1)} · PP ₹{fmtInr(floor.pp)} · R1 ₹
+              {fmtInr(floor.r1)} · R2 ₹{fmtInr(floor.r2)}
             </div>
           </div>
         </div>
@@ -437,7 +448,7 @@ export function StockDetailPage({ tickCount }: { tickCount: number }) {
           </div>
 
           <div className="max-h-[430px] space-y-2.5 overflow-y-auto pr-1">
-            {news.articles.map((art, i) => {
+            {(news.articles || []).map((art, i) => {
               const badge =
                 art.sentiment === "Bullish"
                   ? "tp-pill-bull"
@@ -477,7 +488,7 @@ export function StockDetailPage({ tickCount }: { tickCount: number }) {
                 </a>
               );
             })}
-            {!news.articles.length && (
+            {!news.articles?.length && (
               <p className="text-xs text-[var(--text-muted)]">No recent news headlines fetched.</p>
             )}
           </div>
@@ -485,12 +496,12 @@ export function StockDetailPage({ tickCount }: { tickCount: number }) {
       </div>
 
       {/* Multi-Day Volatility & Session Breakdown */}
-      {!!stock.activity.multi_day_summary.length && (
+      {!!multiDay.length && (
         <div className="tp-card p-5">
           <div className="mb-3 flex items-center justify-between">
-            <h3 className="font-display text-base font-bold">Last 5 Sessions · Volatility &amp; Peak Trading Window</h3>
+            <h3 className="font-display text-base font-bold">Last 5 Sessions · Volatility &amp; Volume</h3>
             <span className="text-xs text-[var(--text-muted)]">
-              Realized 5m volatility: {stock.activity.realized_volatility_pct}%
+              Realized 5m volatility: {fmtFixed(stock.activity?.realized_volatility_pct)}%
             </span>
           </div>
           <div className="overflow-x-auto">
@@ -503,26 +514,26 @@ export function StockDetailPage({ tickCount }: { tickCount: number }) {
                   <th className="px-3 py-2 text-right">Low</th>
                   <th className="px-3 py-2 text-right">Close</th>
                   <th className="px-3 py-2 text-right">Day Chg %</th>
-                  <th className="px-3 py-2 text-right">Volatility %</th>
-                  <th className="pl-3 py-2 text-right">Peak Time</th>
+                  <th className="px-3 py-2 text-right">Range Vol %</th>
+                  <th className="pl-3 py-2 text-right">Volume</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[var(--border-hairline)]">
-                {stock.activity.multi_day_summary.map((row) => (
-                  <tr key={row.date_ist}>
-                    <td className="mono py-2 pr-4 font-semibold">{row.date_ist}</td>
+                {multiDay.map((row) => (
+                  <tr key={row.date}>
+                    <td className="mono py-2 pr-4 font-semibold">{row.date}</td>
                     <td className="mono px-3 py-2 text-right">₹{fmtInr(row.open)}</td>
                     <td className="mono px-3 py-2 text-right">₹{fmtInr(row.high)}</td>
                     <td className="mono px-3 py-2 text-right">₹{fmtInr(row.low)}</td>
                     <td className="mono px-3 py-2 text-right font-bold">₹{fmtInr(row.close)}</td>
                     <td
                       className="mono px-3 py-2 text-right font-bold"
-                      style={{ color: row.day_change_pct >= 0 ? "var(--bull)" : "var(--bear)" }}
+                      style={{ color: (row.change_pct ?? 0) >= 0 ? "var(--bull)" : "var(--bear)" }}
                     >
-                      {fmtSignedPct(row.day_change_pct)}
+                      {fmtSignedPct(row.change_pct)}
                     </td>
-                    <td className="mono px-3 py-2 text-right">{row.volatility_pct.toFixed(2)}%</td>
-                    <td className="mono pl-3 py-2 text-right font-semibold">{row.peak_time_ist} IST</td>
+                    <td className="mono px-3 py-2 text-right">{fmtFixed(row.range_volatility_pct)}%</td>
+                    <td className="mono pl-3 py-2 text-right font-semibold">{fmtVolume(row.volume)}</td>
                   </tr>
                 ))}
               </tbody>
