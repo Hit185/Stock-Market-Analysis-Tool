@@ -393,8 +393,10 @@ async def _fetch_tv_spot(ticker: str) -> dict[str, Any]:
         return {}
 
 
-async def _fetch_sensex_chain_groww(expiry: str | None) -> dict[str, Any] | None:
-    url = GROWW_OC_URLS["SENSEX"]
+async def _fetch_groww_chain(symbol: str, expiry: str | None) -> dict[str, Any] | None:
+    url = GROWW_OC_URLS.get(symbol)
+    if not url:
+        return None
     params = {"expiry": expiry} if expiry else None
     client = _get_shared_client()
     resp = await client.get(url, params=params, timeout=8.0)
@@ -404,17 +406,20 @@ async def _fetch_sensex_chain_groww(expiry: str | None) -> dict[str, Any] | None
 
     oc = data.get("optionChain", {})
     raw_rows = oc.get("optionChains") or []
+    if not raw_rows:
+        return None
     expiry_dto = oc.get("expiryDetailsDto") or {}
     expiries = expiry_dto.get("expiryDates") or []
     active_expiry = expiry or expiry_dto.get("currentExpiry") or (expiries[0] if expiries else "")
 
+    tv_ticker = "BSE:SENSEX" if symbol == "SENSEX" else f"NSE:{symbol}"
     live_price = data.get("livePrice") or {}
-    tv_extra = await _fetch_tv_spot("BSE:SENSEX")
-    tv_sx = tv_extra.get("BSE:SENSEX", {})
+    tv_extra = await _fetch_tv_spot(tv_ticker)
+    tv_spot = tv_extra.get(tv_ticker, {})
     vix_data = tv_extra.get("NSE:INDIAVIX", {})
 
-    spot = float(live_price.get("value") or tv_sx.get("ltp") or 0.0)
-    prev_close = float(live_price.get("close") or (spot - float(tv_sx.get("change") or 0.0)) or spot)
+    spot = float(live_price.get("value") or tv_spot.get("ltp") or 0.0)
+    prev_close = float(live_price.get("close") or (spot - float(tv_spot.get("change") or 0.0)) or spot)
     day_change = round(float(live_price.get("dayChange") or (spot - prev_close)), 2)
     day_change_pct = round(
         float(live_price.get("dayChangePerc") or ((day_change / prev_close) * 100.0 if prev_close else 0.0)),
@@ -431,20 +436,21 @@ async def _fetch_sensex_chain_groww(expiry: str | None) -> dict[str, Any] | None
         rows.append({"strike": strike, "ce": ce, "pe": pe})
 
     rows.sort(key=lambda r: r["strike"])
+    is_bse = symbol == "SENSEX"
     return {
-        "symbol": "SENSEX",
-        "name": "BSE SENSEX",
-        "exchange": "BSE",
-        "source": "Groww BSE Derivatives Feed + TradingView",
+        "symbol": symbol,
+        "name": "BSE SENSEX" if is_bse else f"NSE {symbol}",
+        "exchange": "BSE" if is_bse else "NSE",
+        "source": "Groww BSE Derivatives Feed + TradingView" if is_bse else "Groww NSE Derivatives Feed + TradingView",
         "spot": round(spot, 2),
         "prev_close": round(prev_close, 2),
-        "open": round(float(live_price.get("open") or tv_sx.get("open") or spot), 2),
-        "high": round(float(live_price.get("high") or tv_sx.get("high") or spot), 2),
-        "low": round(float(live_price.get("low") or tv_sx.get("low") or spot), 2),
+        "open": round(float(live_price.get("open") or tv_spot.get("open") or spot), 2),
+        "high": round(float(live_price.get("high") or tv_spot.get("high") or spot), 2),
+        "low": round(float(live_price.get("low") or tv_spot.get("low") or spot), 2),
         "day_change": day_change,
         "day_change_pct": day_change_pct,
         "india_vix": round(float(vix_data.get("ltp")), 2) if vix_data.get("ltp") else None,
-        "lot_size": int(expiry_dto.get("expiryLotSize") or 20),
+        "lot_size": int(expiry_dto.get("expiryLotSize") or (20 if is_bse else 65)),
         "expiries": expiries,
         "active_expiry": active_expiry,
         "active_expiry_label": _normalize_expiry_label(active_expiry),
@@ -478,7 +484,7 @@ async def _fetch_nse_chain(symbol: str, expiry: str | None) -> dict[str, Any] | 
     records = (raw_oc or {}).get("records") or {}
     raw_rows = records.get("data") or []
     if not raw_rows:
-        return None
+        return await _fetch_groww_chain(clean, expiry)
 
     spot = float(records.get("underlyingValue") or 0.0)
     indices_map, _ = await fetch_nse_live_indices()
@@ -1153,7 +1159,7 @@ async def get_option_chain_snapshot(
         clean = "BANKNIFTY"
 
     chain = (
-        await _fetch_sensex_chain_groww(expiry)
+        await _fetch_groww_chain("SENSEX", expiry)
         if clean == "SENSEX"
         else await _fetch_nse_chain(clean, expiry)
     )

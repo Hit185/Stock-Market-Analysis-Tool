@@ -129,3 +129,16 @@ def test_option_chain_price_action_signals() -> None:
     assert ob["best_ce"]["ideal_buy_price"] < ob["best_ce"]["ltp"]
     assert ob["best_ce"]["stop_loss"] < ob["best_ce"]["ideal_buy_price"]
     assert ob["best_ce"]["target_3"] > ob["best_ce"]["target_2"] > ob["best_ce"]["target_1"] > ob["best_ce"]["ideal_buy_price"]
+
+
+def test_pure_python_dash_app_initializes() -> None:
+    from dash_ui import create_dash_app
+
+    dash_app = create_dash_app()
+    client = dash_app.server.test_client()
+    res_home = client.get("/")
+    assert res_home.status_code == 200
+    assert b"TradePulse India" in res_home.data
+    res_health = client.get("/api/health")
+    assert res_health.status_code == 200
+    assert res_health.get_json()["engine"] == "pure-python-dash"
