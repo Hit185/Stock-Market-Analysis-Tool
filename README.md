@@ -1,27 +1,28 @@
-# TradePulse India (100% Pure Python)
+# TradePulse India
 
-Live NSE & BSE SENSEX trading intelligence and option-chain analytics platform built **entirely in Python** (`Dash`, `Plotly`, `Dash Bootstrap Components`, and `httpx`).
+Clean, real-time Indian Stock, Benchmark Index & Option-Buying Analytics Platform.
 
-## Tracked Default Symbols
-- `NIFTY` — Nifty 50 Index
-- `HDFCBANK` — HDFC Bank Limited
-- `SBIN` — State Bank of India
-- `TATASTEEL` — Tata Steel Limited
-- `TMCV` — Tata Motors Limited (Commercial Vehicles)
-- `TMPV` — Tata Motors Passenger Vehicles Limited
-- `RPOWER` — Reliance Power Limited
+## Architecture
+- **100% Pure Python Backend** ([backend/](file:///c:/stock%20market%20analysis/backend/main.py)): FastAPI JSON API, TradingView India Scanner, Groww Live Price/Option Chain, NSE India Direct (`allIndices` & `option-chain-v3`), Yahoo/Groww multi-timeframe OHLCV, optional Zerodha Kite v3, plus **Google News RSS sentiment**, **Order Block detection**, **Support & Resistance clustering**, and **Big-Buyer Option Demand Zone** analysis.
+- **Modern Web UI** ([frontend/](file:///c:/stock%20market%20analysis/frontend/src/App.tsx)): React + TypeScript + Tailwind CSS + TradingView Lightweight Charts featuring warm Daylight Paper (Light) and Obsidian (Dark) themes, dedicated pages for **Stocks**, **Indexes**, **Option Predictor**, and **Stock Detail Prediction** with `1s` live updates.
 
-*(Plus dynamic `+ Track` support for any NSE stock symbol, and live Option Chain support for `SENSEX`, `NIFTY`, `BANKNIFTY`, and NSE F&O stocks.)*
+## Quick Start
 
-## Features
-- **1-Second Live Auto-Refresh (`Live 1s`)**: Non-overlapping 1-second updates across stocks, charts, and option chains.
-- **Click-on-Stock-Name Chart Modal**: Click any stock name to open interactive `1m`, `5m`, `30m`, and `1D` Plotly Candlestick + Volume charts and 5-day volatility history.
-- **2+ Stock Comparison Studio**: Compare 2 or more stocks on a normalized `% Return` overlay chart (`1m`, `5m`, `30m`, `1D`) and side-by-side metrics table.
-- **Price Action, Day High/Low, Volatility & Peak Trader Time**: Highlights Strongest Mover, Most Bearish, Highest Volatility, Most Active Stock (volume & ₹ turnover), exact Peak IST timestamps, and a 15-min Cross-Stock Activity Heatmap.
-- **Live BSE SENSEX & NSE Option Chain + Big-Buyer Option Buying Predictor**: Connects directly to NSE India and Groww BSE Derivatives feeds, locating structural Big-Buyer Demand Zones (`WAIT FOR DIP` / `IN BUY ZONE`), **Stop Loss**, and **Target 1, Target 2, Target 3**.
-
-## Run Locally
+### 1. Run Pure Python Server (serves API + compiled UI on port 8000)
 ```powershell
+pip install -r requirements.txt
 python run.py
 ```
-Then open `http://127.0.0.1:8000` in your browser.
+Open **http://127.0.0.1:8000** in your browser.
+
+### 2. Frontend Development Mode (Optional)
+```powershell
+cd frontend
+npm.cmd install
+npm.cmd run build
+```
+
+## Tests
+```powershell
+python -m pytest backend/tests -v
+```

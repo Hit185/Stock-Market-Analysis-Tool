@@ -131,14 +131,74 @@ def test_option_chain_price_action_signals() -> None:
     assert ob["best_ce"]["target_3"] > ob["best_ce"]["target_2"] > ob["best_ce"]["target_1"] > ob["best_ce"]["ideal_buy_price"]
 
 
-def test_pure_python_dash_app_initializes() -> None:
-    from dash_ui import create_dash_app
+def test_order_blocks_sr_news_and_stock_prediction() -> None:
+    from intelligence import (
+        _score_headline,
+        build_stock_prediction,
+        detect_order_blocks,
+        detect_support_resistance,
+    )
 
-    dash_app = create_dash_app()
-    client = dash_app.server.test_client()
-    res_home = client.get("/")
-    assert res_home.status_code == 200
-    assert b"TradePulse India" in res_home.data
-    res_health = client.get("/api/health")
-    assert res_health.status_code == 200
-    assert res_health.get_json()["engine"] == "pure-python-dash"
+    sentiment, score, cues = _score_headline("Tata Steel surges after major breakout and target raised")
+    assert sentiment == "Bullish"
+    assert score > 0.3
+    assert cues
+
+    base_ts = 1796000000
+    bars_1d = [
+        {"ts": base_ts + i * 86400, "open": 145.0, "high": 146.5, "low": 144.0, "close": 145.5, "volume": 1000000}
+        for i in range(6)
+    ]
+    # Red order block candle followed by strong bullish impulse leg.
+    bars_1d.extend(
+        [
+            {"ts": base_ts + 6 * 86400, "open": 146.0, "high": 146.2, "low": 143.0, "close": 143.5, "volume": 1800000},
+            {"ts": base_ts + 7 * 86400, "open": 143.6, "high": 150.5, "low": 143.5, "close": 150.0, "volume": 4200000},
+            {"ts": base_ts + 8 * 86400, "open": 150.0, "high": 154.0, "low": 149.2, "close": 153.2, "volume": 3500000},
+            {"ts": base_ts + 9 * 86400, "open": 153.2, "high": 155.0, "low": 151.0, "close": 151.8, "volume": 2100000},
+        ]
+    )
+
+    ob = detect_order_blocks(daily_bars=bars_1d, swing_bars=bars_1d, intraday_bars=bars_1d, current_price=151.8)
+    assert ob["bullish_blocks"]
+    sr = detect_support_resistance(
+        daily_bars=bars_1d,
+        swing_bars=bars_1d,
+        intraday_bars=bars_1d,
+        current_price=151.8,
+        day_high=155.0,
+        day_low=151.0,
+        prev_close=153.2,
+    )
+    assert sr["supports"] and sr["resistances"]
+
+    mock_stock = {
+        "ltp": 151.8,
+        "change_pct": 1.1,
+        "volatility": {"atr": 2.4},
+        "technicals": {"signal": "Buy", "score": 0.45, "buy_pressure_pct": 62.0},
+    }
+    pred = build_stock_prediction(
+        stock=mock_stock,
+        order_blocks=ob,
+        sr_data=sr,
+        news_data={"bias": "Bullish", "score": 45.0, "summary": "Positive momentum"},
+    )
+    assert pred["stop_loss"] < pred["ideal_entry"] < pred["target_1"] < pred["target_2"]
+    assert len(pred["factors"]) == 4
+
+
+def test_fastapi_routes_and_built_spa() -> None:
+    from fastapi.testclient import TestClient
+    from main import app
+
+    client = TestClient(app)
+    health = client.get("/api/health")
+    assert health.status_code == 200
+    body = health.json()
+    assert body["engine"] == "pure-python-fastapi"
+    assert "SENSEX" in body["default_indexes"]
+
+    home = client.get("/stocks")
+    assert home.status_code == 200
+    assert "TradePulse India" in home.text

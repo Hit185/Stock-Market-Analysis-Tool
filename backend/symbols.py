@@ -70,13 +70,76 @@ DEFAULT_WATCHLIST: tuple[StockMeta, ...] = (
     ),
 )
 
-WATCHLIST_BY_SYMBOL: dict[str, StockMeta] = {item.symbol: item for item in DEFAULT_WATCHLIST}
+INDEX_WATCHLIST: tuple[StockMeta, ...] = (
+    StockMeta(
+        symbol="NIFTY",
+        name="Nifty 50",
+        sector="NSE Benchmark",
+        is_index=True,
+        tv_ticker="NSE:NIFTY",
+        groww_symbol="NIFTY",
+        yahoo_symbol="^NSEI",
+        zerodha_symbol="NSE:NIFTY 50",
+    ),
+    StockMeta(
+        symbol="SENSEX",
+        name="BSE Sensex 30",
+        sector="BSE Benchmark",
+        is_index=True,
+        tv_ticker="BSE:SENSEX",
+        groww_symbol="SENSEX",
+        yahoo_symbol="^BSESN",
+        zerodha_symbol="BSE:SENSEX",
+    ),
+    StockMeta(
+        symbol="BANKNIFTY",
+        name="Nifty Bank",
+        sector="Banking Benchmark",
+        is_index=True,
+        tv_ticker="NSE:BANKNIFTY",
+        groww_symbol="BANKNIFTY",
+        yahoo_symbol="^NSEBANK",
+        zerodha_symbol="NSE:NIFTY BANK",
+    ),
+    StockMeta(
+        symbol="FINNIFTY",
+        name="Nifty Fin Service",
+        sector="Financials Benchmark",
+        is_index=True,
+        tv_ticker="NSE:CNXFINANCE",
+        groww_symbol="FINNIFTY",
+        yahoo_symbol="NIFTY_FIN_SERVICE.NS",
+        zerodha_symbol="NSE:NIFTY FIN SERVICE",
+    ),
+    StockMeta(
+        symbol="INDIAVIX",
+        name="India VIX",
+        sector="Volatility Index",
+        is_index=True,
+        tv_ticker="NSE:INDIAVIX",
+        groww_symbol="INDIAVIX",
+        yahoo_symbol="^INDIAVIX",
+        zerodha_symbol="NSE:INDIA VIX",
+    ),
+)
+
+WATCHLIST_BY_SYMBOL: dict[str, StockMeta] = {
+    item.symbol: item for item in (*INDEX_WATCHLIST, *DEFAULT_WATCHLIST)
+}
 
 SYMBOL_ALIASES: dict[str, str] = {
     "TATAMOTORS": "TMPV",
     "NIFTY50": "NIFTY",
     "NIFTY 50": "NIFTY",
     "^NSEI": "NIFTY",
+    "^BSESN": "SENSEX",
+    "BSE:SENSEX": "SENSEX",
+    "NIFTY BANK": "BANKNIFTY",
+    "NIFTYBANK": "BANKNIFTY",
+    "^NSEBANK": "BANKNIFTY",
+    "CNXFINANCE": "FINNIFTY",
+    "INDIA VIX": "INDIAVIX",
+    "^INDIAVIX": "INDIAVIX",
     "RELIANCEPOWER": "RPOWER",
     "HDFC": "HDFCBANK",
     "SBI": "SBIN",
@@ -85,7 +148,7 @@ SYMBOL_ALIASES: dict[str, str] = {
 
 def resolve_symbol_meta(raw_symbol: str, display_name: str | None = None) -> StockMeta:
     """Normalize a user-provided symbol or alias into platform-specific identifiers."""
-    clean = raw_symbol.strip().upper().replace("NSE:", "").replace(".NS", "")
+    clean = raw_symbol.strip().upper().replace("NSE:", "").replace("BSE:", "").replace(".NS", "")
     clean = SYMBOL_ALIASES.get(clean, clean)
     if clean in WATCHLIST_BY_SYMBOL:
         return WATCHLIST_BY_SYMBOL[clean]

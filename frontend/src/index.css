@@ -1,0 +1,120 @@
+@import "tailwindcss";
+
+:root {
+  --bg-canvas: #f6f4ef;
+  --bg-surface: #ffffff;
+  --bg-subtle: #efece4;
+  --bg-hover: #f2efe8;
+  --border-hairline: #e4e0d6;
+  --border-strong: #cfc9bc;
+  --text-primary: #181715;
+  --text-secondary: #68635a;
+  --text-muted: #8f897e;
+  --accent: #b45309;
+  --accent-bg: #fef3c7;
+  --accent-border: #f59e0b;
+  --bull: #0d8a5e;
+  --bull-bg: #e7f6ef;
+  --bull-border: #a7e3c9;
+  --bear: #cf3636;
+  --bear-bg: #fdecec;
+  --bear-border: #f6b8b8;
+  --shadow-card: 0 1px 2px rgba(24, 22, 18, 0.04), 0 6px 20px rgba(24, 22, 18, 0.03);
+}
+
+html.dark {
+  --bg-canvas: #121210;
+  --bg-surface: #1a1a18;
+  --bg-subtle: #242320;
+  --bg-hover: #292824;
+  --border-hairline: #2c2a26;
+  --border-strong: #3e3b35;
+  --text-primary: #f3f1ec;
+  --text-secondary: #a19c92;
+  --text-muted: #78736a;
+  --accent: #f59e0b;
+  --accent-bg: rgba(245, 158, 11, 0.14);
+  --accent-border: rgba(245, 158, 11, 0.4);
+  --bull: #22c55e;
+  --bull-bg: rgba(34, 197, 94, 0.12);
+  --bull-border: rgba(34, 197, 94, 0.34);
+  --bear: #f25c5c;
+  --bear-bg: rgba(242, 92, 92, 0.13);
+  --bear-border: rgba(242, 92, 92, 0.36);
+  --shadow-card: 0 2px 10px rgba(0, 0, 0, 0.32);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background-color: var(--bg-canvas);
+  color: var(--text-primary);
+  font-family: "Inter", -apple-system, BlinkMacSystemFont, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  transition: background-color 0.2s ease, color 0.2s ease;
+}
+
+h1,
+h2,
+h3,
+h4,
+.font-display {
+  font-family: "Plus Jakarta Sans", "Inter", sans-serif;
+}
+
+.mono {
+  font-family: "JetBrains Mono", ui-monospace, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.tp-card {
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-hairline);
+  border-radius: 14px;
+  box-shadow: var(--shadow-card);
+  transition: border-color 0.15s ease, background-color 0.2s ease;
+}
+
+.tp-card-hover:hover {
+  border-color: var(--border-strong);
+}
+
+.tp-subtle {
+  background-color: var(--bg-subtle);
+  border: 1px solid var(--border-hairline);
+}
+
+.tp-pill-bull {
+  background-color: var(--bull-bg);
+  color: var(--bull);
+  border: 1px solid var(--bull-border);
+}
+
+.tp-pill-bear {
+  background-color: var(--bear-bg);
+  color: var(--bear);
+  border: 1px solid var(--bear-border);
+}
+
+.tp-pill-accent {
+  background-color: var(--accent-bg);
+  color: var(--accent);
+  border: 1px solid var(--accent-border);
+}
+
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--border-strong);
+  border-radius: 999px;
+}
