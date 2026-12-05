@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
@@ -10,8 +12,9 @@ from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
+from portfolio import analyze_user_portfolio
 from service import (
     fetch_charts_data,
     fetch_dashboard_data,
@@ -28,7 +31,29 @@ from symbols import DEFAULT_WATCHLIST, INDEX_WATCHLIST
 IST = timezone(timedelta(hours=5, minutes=30))
 FRONTEND_DIST = Path(__file__).resolve().parents[1] / "frontend" / "dist"
 
-app = FastAPI(title="TradePulse India API", version="3.0.0")
+
+async def _warm_initial_caches() -> None:
+    """Pre-warm dashboard, indexes, and SENSEX/NIFTY option pulse asynchronously on startup."""
+    try:
+        await asyncio.gather(
+            fetch_dashboard_data(),
+            fetch_indexes_data(),
+            fetch_option_buying_pulse_data(),
+            return_exceptions=True,
+        )
+    except Exception:
+        pass
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    warm_task = asyncio.create_task(_warm_initial_caches())
+    yield
+    if not warm_task.done():
+        warm_task.cancel()
+
+
+app = FastAPI(title="TradePulse India API", version="3.1.0", lifespan=lifespan)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -44,6 +69,21 @@ class CredentialsPayload(BaseModel):
     groww_access_token: str = ""
     zerodha_api_key: str = ""
     zerodha_access_token: str = ""
+
+
+class PortfolioHoldingInput(BaseModel):
+    symbol: str
+    buy_price: float = Field(..., gt=0)
+    invested_amount: float = 0.0
+    quantity: float = 0.0
+    held_duration: str = "1_6m"
+    target_horizon: str = "medium"
+
+
+class PortfolioAnalyzeRequest(BaseModel):
+    holdings: list[PortfolioHoldingInput]
+    risk_appetite: str = "balanced"
+    primary_goal: str = "hold_or_exit"
 
 
 @app.get("/api/health")
@@ -139,6 +179,18 @@ async def get_option_buying_pulse(refresh: bool = Query(default=False)) -> dict[
     return await fetch_option_buying_pulse_data(refresh=refresh)
 
 
+@app.post("/api/portfolio/analyze")
+async def analyze_portfolio_endpoint(payload: PortfolioAnalyzeRequest) -> dict[str, Any]:
+    try:
+        return await analyze_user_portfolio(
+            holdings_input=[h.model_dump() for h in payload.holdings],
+            risk_appetite=payload.risk_appetite,
+            primary_goal=payload.primary_goal,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
 # Serve built React frontend cleanly when compiled bundle exists.
 if FRONTEND_DIST.exists() and (FRONTEND_DIST / "assets").exists():
     app.mount("/assets", StaticFiles(directory=str(FRONTEND_DIST / "assets")), name="assets")
@@ -151,7 +203,7 @@ async def serve_spa(full_path: str) -> Any:
     index_file = FRONTEND_DIST / "index.html"
     if not index_file.exists():
         return {
-            "message": "TradePulse India Pure-Python API is running. Build frontend/ with `npm run build` or run Vite dev server.",
+            "message": "TradePulse India Pure-Python API is running.",
             "api_docs": "/docs",
         }
     candidate = FRONTEND_DIST / full_path

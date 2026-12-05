@@ -1,48 +1,42 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Activity, ArrowDownRight, ArrowUpRight } from "lucide-react";
 import { getCharts, getIndexes } from "../api";
 import { CompareChart } from "../components/CompareChart";
 import type { ChartsResponse, IndexesResponse, Timeframe } from "../types";
 import { fmtFixed, fmtInr, fmtSignedPct } from "../utils/format";
+import { useLivePoll } from "../utils/useLivePoll";
 
 const TIMEFRAMES: Timeframe[] = ["1m", "5m", "30m", "1d"];
 
-export function IndexesPage({ tickCount }: { tickCount: number }) {
+export function IndexesPage({
+  liveEnabled,
+  refreshNonce,
+}: {
+  liveEnabled: boolean;
+  refreshNonce: number;
+}) {
   const navigate = useNavigate();
   const [data, setData] = useState<IndexesResponse | null>(null);
   const [tf, setTf] = useState<Timeframe>("5m");
   const [chartData, setChartData] = useState<ChartsResponse | null>(null);
   const [loading, setLoading] = useState(true);
 
-  useEffect(() => {
-    let cancelled = false;
-    getIndexes()
-      .then((res) => {
-        if (!cancelled) {
-          setData(res);
-          setLoading(false);
-        }
-      })
-      .catch(() => {
-        if (!cancelled) setLoading(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [tickCount]);
+  const pollIndexes = useCallback(async (signal: AbortSignal) => {
+    const res = await getIndexes(false, signal);
+    setData(res);
+    setLoading(false);
+  }, []);
+
+  useLivePoll(pollIndexes, [refreshNonce], liveEnabled, 1000);
 
   useEffect(() => {
-    let cancelled = false;
-    getCharts(["NIFTY", "SENSEX", "BANKNIFTY"], tf)
-      .then((res) => {
-        if (!cancelled) setChartData(res);
-      })
+    const controller = new AbortController();
+    getCharts(["NIFTY", "SENSEX", "BANKNIFTY"], tf, false, controller.signal)
+      .then((res) => setChartData(res))
       .catch(() => {});
-    return () => {
-      cancelled = true;
-    };
-  }, [tf, Math.floor(tickCount / 5)]);
+    return () => controller.abort();
+  }, [tf, refreshNonce]);
 
   if (loading && !data) {
     return (
@@ -158,7 +152,9 @@ export function IndexesPage({ tickCount }: { tickCount: number }) {
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="font-display text-base font-bold">NIFTY 50 vs BSE SENSEX vs BANK NIFTY</h2>
-            <p className="text-xs text-[var(--text-muted)]">Normalized % performance overlay across intraday &amp; daily timeframes.</p>
+            <p className="text-xs text-[var(--text-muted)]">
+              Normalized % performance overlay across intraday &amp; daily timeframes.
+            </p>
           </div>
           <div className="flex gap-1.5">
             {TIMEFRAMES.map((t) => (

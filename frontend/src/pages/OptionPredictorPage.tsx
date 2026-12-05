@@ -1,8 +1,9 @@
-import { useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 import { ShieldAlert, TrendingDown, TrendingUp, Zap } from "lucide-react";
 import { getOptionBuyingPulse, getOptionChain } from "../api";
 import type { OptionChainResponse, OptionContractPick, OptionPulseResponse } from "../types";
 import { fmtFixed, fmtInr, fmtOi, fmtSignedPct } from "../utils/format";
+import { useLivePoll } from "../utils/useLivePoll";
 
 const OC_PRESETS = [
   { symbol: "SENSEX", label: "BSE SENSEX" },
@@ -14,7 +15,13 @@ const OC_PRESETS = [
   { symbol: "RELIANCE", label: "RELIANCE" },
 ];
 
-export function OptionPredictorPage({ tickCount }: { tickCount: number }) {
+export function OptionPredictorPage({
+  liveEnabled,
+  refreshNonce,
+}: {
+  liveEnabled: boolean;
+  refreshNonce: number;
+}) {
   const [symbol, setSymbol] = useState("SENSEX");
   const [expiry, setExpiry] = useState<string>("");
   const [strikesWindow, setStrikesWindow] = useState(14);
@@ -24,33 +31,37 @@ export function OptionPredictorPage({ tickCount }: { tickCount: number }) {
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
 
-  useEffect(() => {
-    let cancelled = false;
-    Promise.all([
-      getOptionChain(symbol, expiry || undefined, strikesWindow),
-      getOptionBuyingPulse(),
-    ])
-      .then(([ocRes, pulseRes]) => {
-        if (cancelled) return;
-        setOc(ocRes);
-        setPulse(pulseRes);
-        if (!expiry && ocRes.active_expiry) {
-          setExpiry(ocRes.active_expiry);
+  const pollOptionChain = useCallback(
+    async (signal: AbortSignal, isFirst: boolean) => {
+      try {
+        const ocPromise = getOptionChain(symbol, expiry || undefined, strikesWindow, false, signal);
+        // Fetch cross-index pulse on first load or every ~5s without blocking 1s chain ticks.
+        if (isFirst || !pulse) {
+          const [ocRes, pulseRes] = await Promise.all([
+            ocPromise,
+            getOptionBuyingPulse(false, signal),
+          ]);
+          setOc(ocRes);
+          setPulse(pulseRes);
+          if (!expiry && ocRes.active_expiry) setExpiry(ocRes.active_expiry);
+        } else {
+          const ocRes = await ocPromise;
+          setOc(ocRes);
+          if (!expiry && ocRes.active_expiry) setExpiry(ocRes.active_expiry);
         }
         setError("");
         setLoading(false);
-      })
-      .catch((e) => {
-        if (!cancelled) {
+      } catch (e: any) {
+        if (e?.name !== "AbortError") {
           setError(e?.message || "Unable to fetch option chain");
           setLoading(false);
         }
-      });
+      }
+    },
+    [symbol, expiry, strikesWindow, pulse]
+  );
 
-    return () => {
-      cancelled = true;
-    };
-  }, [symbol, expiry, strikesWindow, tickCount]);
+  useLivePoll(pollOptionChain, [symbol, expiry, strikesWindow, refreshNonce], liveEnabled, 1000);
 
   function handlePresetChange(nextSym: string) {
     setSymbol(nextSym);

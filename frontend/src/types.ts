@@ -431,3 +431,113 @@ export interface OptionPulseResponse {
     best_pe: OptionContractPick | null;
   }>;
 }
+
+export interface PortfolioHoldingInput {
+  symbol: string;
+  buy_price: number;
+  invested_amount: number;
+  quantity?: number;
+  held_duration: "lt_1m" | "1_6m" | "6_12m" | "gt_1y";
+  target_horizon: "short" | "medium" | "long";
+}
+
+export interface PortfolioAnalyzedHolding {
+  symbol: string;
+  name: string;
+  sector: string;
+  buy_price: number;
+  quantity: number;
+  invested_amount: number;
+  current_price: number;
+  current_value: number;
+  day_change_pct: number;
+  pnl_amount: number;
+  pnl_pct: number;
+  weight_pct: number;
+  held_duration: string;
+  target_horizon: string;
+  risk_score: number;
+  risk_level: string;
+  risk_breakdown: {
+    news_risk: number;
+    volatility_risk: number;
+    technical_risk: number;
+    position_risk: number;
+  };
+  risk_reasons: string[];
+  verdict: string;
+  action_tag: string;
+  advice_summary: string;
+  best_options: Array<{ title: string; detail: string }>;
+  option_hedge: {
+    strategy: string;
+    contract: string;
+    ltp: number;
+    ideal_entry: number;
+    stop_loss: number;
+    target_1: number;
+    lot_size: number;
+    lot_cost: number;
+    reason: string;
+  } | null;
+  prediction: {
+    verdict: string;
+    confidence_pct: number;
+    stop_loss: number;
+    target_1: number;
+    target_2: number;
+    ideal_entry: number;
+    risk_reward: string;
+  };
+  levels: {
+    support: SRLevel | null;
+    resistance: SRLevel | null;
+    bullish_ob: OrderBlockZone | null;
+    bearish_ob: OrderBlockZone | null;
+    volatility_pct: number;
+    volatility_tier: string;
+  };
+  news: {
+    bias: "Bullish" | "Bearish" | "Neutral";
+    score: number;
+    bullish_count: number;
+    bearish_count: number;
+    summary: string;
+    articles: NewsArticle[];
+  };
+}
+
+export interface PortfolioAnalysisResponse {
+  generated_at_ist: string;
+  portfolio_summary: {
+    holdings_count: number;
+    total_invested: number;
+    total_current_value: number;
+    net_pnl: number;
+    net_pnl_pct: number;
+    overall_risk_score: number;
+    overall_risk_level: string;
+    risk_verdict_headline: string;
+    diversification_score: number;
+    risk_appetite: string;
+    primary_goal: string;
+    sector_allocation: Array<{ sector: string; value: number; weight_pct: number }>;
+    best_actions: string[];
+    portfolio_hedge_option: {
+      index: string;
+      contract: string;
+      ltp: number;
+      ideal_buy_price: number;
+      stop_loss: number;
+      target_1: number;
+      lot_cost: number;
+      reason: string;
+    } | null;
+    news_digest: {
+      bullish_count: number;
+      bearish_count: number;
+      neutral_count: number;
+    };
+  };
+  holdings: PortfolioAnalyzedHolding[];
+}

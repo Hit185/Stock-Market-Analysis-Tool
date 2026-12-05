@@ -56,11 +56,12 @@ OPTION_CHAIN_UNDERLYINGS: list[dict[str, Any]] = [
 
 
 class NseSessionManager:
-    """Maintains a cookie-warmed httpx client for NSE India public endpoints."""
+    """Maintains a fast cookie-warmed httpx client with cooldown on throttled NSE endpoints."""
 
     def __init__(self) -> None:
         self._client: httpx.AsyncClient | None = None
         self._warmed_at: float = 0.0
+        self._cooldown_until: float = 0.0
 
     async def _get_client(self, force_refresh: bool = False) -> httpx.AsyncClient:
         now = time.monotonic()
@@ -74,39 +75,44 @@ class NseSessionManager:
                     "Accept-Language": "en-US,en;q=0.9",
                 },
                 follow_redirects=True,
-                timeout=12.0,
+                timeout=3.5,
             )
             try:
-                await self._client.get(NSE_HOME_URL)
+                await self._client.get(NSE_HOME_URL, timeout=3.0)
                 self._warmed_at = now
             except Exception:
                 self._warmed_at = 0.0
+                self._cooldown_until = now + 45.0
         return self._client
 
     async def get_json(self, url: str, params: dict[str, Any] | None = None) -> dict[str, Any] | None:
-        for attempt in range(2):
-            client = await self._get_client(force_refresh=(attempt == 1))
-            try:
-                resp = await client.get(
-                    url,
-                    params=params,
-                    headers={"Referer": NSE_HOME_URL},
-                )
-                if resp.status_code == 200:
-                    data = resp.json()
-                    if isinstance(data, dict) and data:
-                        return data
-                if resp.status_code in (401, 403):
-                    continue
-            except Exception:
-                continue
+        now = time.monotonic()
+        if now < self._cooldown_until:
+            return None
+        client = await self._get_client(force_refresh=False)
+        try:
+            resp = await client.get(
+                url,
+                params=params,
+                headers={"Referer": NSE_HOME_URL},
+                timeout=3.5,
+            )
+            if resp.status_code == 200:
+                data = resp.json()
+                if isinstance(data, dict) and data:
+                    return data
+            if resp.status_code in (401, 403, 429):
+                self._cooldown_until = time.monotonic() + 60.0
+        except Exception:
+            self._cooldown_until = time.monotonic() + 45.0
         return None
 
 
 nse_session = NseSessionManager()
 _shared_http_client: httpx.AsyncClient | None = None
 _nse_expiry_cache: dict[str, tuple[float, list[str]]] = {}
-_nse_indices_cache: tuple[float, dict[str, dict[str, Any]], dict[str, Any]] | None = None
+_nse_oc_cooldown: dict[str, float] = {}
+_nse_indices_cache: tuple[float, float, dict[str, dict[str, Any]], dict[str, Any]] | None = None
 _demand_profile_cache: dict[str, tuple[float, dict[str, float]]] = {}
 _option_anchor_cache: dict[str, tuple[float, float, dict[str, Any]]] = {}
 
@@ -129,17 +135,17 @@ def _get_shared_client() -> httpx.AsyncClient:
 
 
 async def fetch_nse_live_indices() -> tuple[dict[str, dict[str, Any]], dict[str, Any]]:
-    """Fetch live index snapshots directly from NSE India /api/allIndices (2s warm cache)."""
+    """Fetch live index snapshots directly from NSE India /api/allIndices (10s cache / 45s failure cooldown)."""
     global _nse_indices_cache
     now = time.monotonic()
-    if _nse_indices_cache is not None and (now - _nse_indices_cache[0]) < 2.0:
-        return _nse_indices_cache[1], _nse_indices_cache[2]
+    if _nse_indices_cache is not None and now < _nse_indices_cache[1]:
+        return _nse_indices_cache[2], _nse_indices_cache[3]
 
     t0 = time.perf_counter()
     data = await nse_session.get_json(NSE_ALL_INDICES_URL)
     elapsed_ms = round((time.perf_counter() - t0) * 1000)
     if not data or not data.get("data"):
-        return {}, {
+        degraded_meta = {
             "platform": "NSE India Direct",
             "status": "degraded",
             "mode": "nseindia.com/api/allIndices",
@@ -147,6 +153,8 @@ async def fetch_nse_live_indices() -> tuple[dict[str, dict[str, Any]], dict[str,
             "count": 0,
             "note": "NSE session unavailable; using TradingView/Groww feeds",
         }
+        _nse_indices_cache = (now, now + 45.0, {}, degraded_meta)
+        return {}, degraded_meta
 
     by_name: dict[str, dict[str, Any]] = {}
     for row in data["data"]:
@@ -162,7 +170,7 @@ async def fetch_nse_live_indices() -> tuple[dict[str, dict[str, Any]], dict[str,
         "count": len(by_name),
         "note": "Direct NSE spot indices, India VIX & option chain OI",
     }
-    _nse_indices_cache = (now, by_name, status_meta)
+    _nse_indices_cache = (now, now + 10.0, by_name, status_meta)
     return by_name, status_meta
 
 
@@ -466,10 +474,13 @@ async def _fetch_groww_chain(symbol: str, expiry: str | None) -> dict[str, Any] 
 
 async def _fetch_nse_chain(symbol: str, expiry: str | None) -> dict[str, Any] | None:
     clean = symbol.upper().strip()
+    now = time.monotonic()
+    if now < _nse_oc_cooldown.get(clean, 0.0):
+        return await _fetch_groww_chain(clean, expiry)
+
     is_idx = clean in INDEX_SYMBOLS
     oc_type = "Indices" if is_idx else "Equity"
 
-    now = time.monotonic()
     cached_exp = _nse_expiry_cache.get(clean)
     if cached_exp and (now - cached_exp[0]) < 300.0:
         expiries = cached_exp[1]
@@ -490,6 +501,7 @@ async def _fetch_nse_chain(symbol: str, expiry: str | None) -> dict[str, Any] | 
     records = (raw_oc or {}).get("records") or {}
     raw_rows = records.get("data") or []
     if not raw_rows:
+        _nse_oc_cooldown[clean] = time.monotonic() + 60.0
         return await _fetch_groww_chain(clean, expiry)
 
     spot = float(records.get("underlyingValue") or 0.0)

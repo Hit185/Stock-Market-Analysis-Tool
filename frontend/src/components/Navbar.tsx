@@ -1,4 +1,15 @@
-import { BarChart3, LineChart, Moon, Pause, Play, RefreshCw, SlidersHorizontal, Sun, Zap } from "lucide-react";
+import {
+  BarChart3,
+  Briefcase,
+  LineChart,
+  Moon,
+  Pause,
+  Play,
+  RefreshCw,
+  SlidersHorizontal,
+  Sun,
+  Zap,
+} from "lucide-react";
 import { NavLink } from "react-router-dom";
 import { useTheme } from "../theme";
 
@@ -22,7 +33,7 @@ export function Navbar({
   const { theme, toggleTheme } = useTheme();
 
   const navLinkClass = ({ isActive }: { isActive: boolean }) =>
-    `flex items-center gap-2 rounded-lg px-3.5 py-2 text-sm font-semibold transition-all ${
+    `flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs sm:text-sm font-semibold transition-all ${
       isActive
         ? "tp-pill-accent shadow-xs"
         : "text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
@@ -58,7 +69,7 @@ export function Navbar({
               </span>
             </div>
             <p className="text-[11px] text-[var(--text-muted)]">
-              Stocks, Indexes &amp; Live Option Buying Desk
+              Stocks, Indexes, Options &amp; Portfolio Risk Desk
             </p>
           </div>
         </div>
@@ -76,6 +87,10 @@ export function Navbar({
           <NavLink to="/options" className={navLinkClass}>
             <Zap className="h-4 w-4" />
             Option Predictor
+          </NavLink>
+          <NavLink to="/portfolio" className={navLinkClass}>
+            <Briefcase className="h-4 w-4" />
+            Portfolio Risk
           </NavLink>
         </nav>
 

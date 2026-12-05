@@ -1,6 +1,16 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { ArrowDownRight, ArrowUpRight, Flame, Plus, Search, Sparkles, TrendingDown, TrendingUp } from "lucide-react";
+import {
+  ArrowDownRight,
+  ArrowUpRight,
+  Briefcase,
+  Flame,
+  Plus,
+  Search,
+  Sparkles,
+  TrendingDown,
+  TrendingUp,
+} from "lucide-react";
 import { getCharts } from "../api";
 import { CompareChart } from "../components/CompareChart";
 import type { ChartsResponse, DashboardResponse, Timeframe } from "../types";
@@ -12,12 +22,21 @@ interface Props {
   onAddSymbol: (sym: string) => void;
   onRemoveSymbol: (sym: string) => void;
   loading: boolean;
+  liveEnabled: boolean;
+  refreshNonce: number;
 }
 
 const TIMEFRAMES: Timeframe[] = ["1m", "5m", "30m", "1d"];
 const QUICK_ADDS = ["RELIANCE", "TCS", "INFY", "ICICIBANK", "ADANIENT"];
 
-export function StocksPage({ dashboard, symbols, onAddSymbol, onRemoveSymbol, loading }: Props) {
+export function StocksPage({
+  dashboard,
+  symbols,
+  onAddSymbol,
+  onRemoveSymbol,
+  loading,
+  refreshNonce,
+}: Props) {
   const navigate = useNavigate();
   const [tickerInput, setTickerInput] = useState("");
   const [search, setSearch] = useState("");
@@ -65,20 +84,24 @@ export function StocksPage({ dashboard, symbols, onAddSymbol, onRemoveSymbol, lo
     });
   }, [equities, search, filter, sortBy]);
 
+  const compareKey = compareList.join(",");
+  const fetchCompare = useCallback(
+    async (signal?: AbortSignal) => {
+      const valid = compareList.filter((c) => symbols.includes(c));
+      const target = valid.length >= 2 ? valid : symbols.filter((s) => s !== "NIFTY").slice(0, 3);
+      if (target.length < 2) return;
+      const res = await getCharts(target, compareTf, false, signal);
+      setCompareData(res);
+    },
+    [compareKey, compareTf, symbols]
+  );
+
+  // Load comparison chart cleanly on selection/timeframe/refresh (without spamming every 1s).
   useEffect(() => {
-    const valid = compareList.filter((c) => equities.some((s) => s.symbol === c));
-    const target = valid.length >= 2 ? valid : equities.slice(0, 3).map((s) => s.symbol);
-    if (target.length < 2) return;
-    let cancelled = false;
-    getCharts(target, compareTf)
-      .then((res) => {
-        if (!cancelled) setCompareData(res);
-      })
-      .catch(() => {});
-    return () => {
-      cancelled = true;
-    };
-  }, [compareList, compareTf, equities.length]);
+    const controller = new AbortController();
+    fetchCompare(controller.signal).catch(() => {});
+    return () => controller.abort();
+  }, [fetchCompare, refreshNonce]);
 
   function toggleCompare(sym: string) {
     setCompareList((prev) => {
@@ -120,23 +143,33 @@ export function StocksPage({ dashboard, symbols, onAddSymbol, onRemoveSymbol, lo
           </p>
         </div>
 
-        <form onSubmit={handleTrackSubmit} className="flex flex-wrap items-center gap-2">
-          <input
-            type="text"
-            value={tickerInput}
-            onChange={(e) => setTickerInput(e.target.value)}
-            placeholder="Track NSE stock (e.g. TCS)"
-            className="w-52 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3.5 py-2 text-xs outline-none focus:border-[var(--accent)]"
-          />
+        <div className="flex flex-wrap items-center gap-2">
           <button
-            type="submit"
-            className="flex cursor-pointer items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold text-white transition hover:opacity-90"
-            style={{ backgroundColor: "var(--accent)" }}
+            onClick={() => navigate("/portfolio")}
+            className="tp-pill-accent flex cursor-pointer items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition hover:opacity-90"
           >
-            <Plus className="h-3.5 w-3.5" />
-            Track Stock
+            <Briefcase className="h-3.5 w-3.5" />
+            Analyze My Portfolio
           </button>
-        </form>
+
+          <form onSubmit={handleTrackSubmit} className="flex flex-wrap items-center gap-2">
+            <input
+              type="text"
+              value={tickerInput}
+              onChange={(e) => setTickerInput(e.target.value)}
+              placeholder="Track NSE stock (e.g. TCS)"
+              className="w-48 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3.5 py-2 text-xs outline-none focus:border-[var(--accent)]"
+            />
+            <button
+              type="submit"
+              className="flex cursor-pointer items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold text-white transition hover:opacity-90"
+              style={{ backgroundColor: "var(--accent)" }}
+            >
+              <Plus className="h-3.5 w-3.5" />
+              Track
+            </button>
+          </form>
+        </div>
       </div>
 
       {/* 4 Clean Highlights */}

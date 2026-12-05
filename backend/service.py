@@ -33,9 +33,9 @@ IST = timezone(timedelta(hours=5, minutes=30))
 
 tick_cache = TTLCache(ttl_seconds=1.0)
 oc_cache = TTLCache(ttl_seconds=1.0)
-candles_cache = TTLCache(ttl_seconds=10.0)
-sr_candles_cache = TTLCache(ttl_seconds=30.0)
-movers_cache = TTLCache(ttl_seconds=15.0)
+candles_cache = TTLCache(ttl_seconds=45.0)
+sr_candles_cache = TTLCache(ttl_seconds=60.0)
+movers_cache = TTLCache(ttl_seconds=60.0)
 runtime_credentials = ConnectorCredentials()
 
 _shared_http: httpx.AsyncClient | None = None
@@ -53,7 +53,10 @@ def _get_lock(key: str) -> asyncio.Lock:
 def _get_http_client() -> httpx.AsyncClient:
     global _shared_http
     if _shared_http is None or _shared_http.is_closed:
-        _shared_http = httpx.AsyncClient(timeout=10.0)
+        _shared_http = httpx.AsyncClient(
+            timeout=5.0,
+            limits=httpx.Limits(max_connections=40, max_keepalive_connections=20),
+        )
     return _shared_http
 
 

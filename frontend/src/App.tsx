@@ -1,50 +1,42 @@
-import { useEffect, useState } from "react";
-import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
+import { useCallback, useState } from "react";
+import { BrowserRouter, Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { getDashboard } from "./api";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { Navbar } from "./components/Navbar";
 import { SourcesModal } from "./components/SourcesModal";
 import { IndexesPage } from "./pages/IndexesPage";
 import { OptionPredictorPage } from "./pages/OptionPredictorPage";
+import { PortfolioPage } from "./pages/PortfolioPage";
 import { StockDetailPage } from "./pages/StockDetailPage";
 import { StocksPage } from "./pages/StocksPage";
 import { ThemeProvider } from "./theme";
 import type { DashboardResponse } from "./types";
+import { useLivePoll } from "./utils/useLivePoll";
 
 const DEFAULT_SYMBOLS = ["NIFTY", "HDFCBANK", "SBIN", "TATASTEEL", "TMCV", "TMPV", "RPOWER"];
 
 function AppShell() {
+  const location = useLocation();
+  const isStocksRoute = location.pathname === "/" || location.pathname === "/stocks";
+
   const [symbols, setSymbols] = useState<string[]>(DEFAULT_SYMBOLS);
   const [dashboard, setDashboard] = useState<DashboardResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [liveEnabled, setLiveEnabled] = useState(true);
-  const [tickCount, setTickCount] = useState(0);
+  const [refreshNonce, setRefreshNonce] = useState(0);
   const [sourcesOpen, setSourcesOpen] = useState(false);
 
-  useEffect(() => {
-    if (!liveEnabled) return;
-    const id = window.setInterval(() => {
-      setTickCount((c) => c + 1);
-    }, 1000);
-    return () => window.clearInterval(id);
-  }, [liveEnabled]);
+  const pollDashboard = useCallback(
+    async (signal: AbortSignal) => {
+      const res = await getDashboard(symbols, false, signal);
+      setDashboard(res);
+      setLoading(false);
+    },
+    [symbols]
+  );
 
-  useEffect(() => {
-    let cancelled = false;
-    getDashboard(symbols)
-      .then((res) => {
-        if (!cancelled) {
-          setDashboard(res);
-          setLoading(false);
-        }
-      })
-      .catch(() => {
-        if (!cancelled) setLoading(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [symbols, tickCount]);
+  // Only poll /api/dashboard at 1s when user is on /stocks (other routes run their own focused endpoints).
+  useLivePoll(pollDashboard, [symbols, refreshNonce, isStocksRoute], liveEnabled && isStocksRoute, 1000);
 
   function handleAddSymbol(raw: string) {
     const clean = raw.trim().toUpperCase().replace("NSE:", "").replace(".NS", "");
@@ -60,7 +52,7 @@ function AppShell() {
     getDashboard(symbols, true)
       .then((res) => setDashboard(res))
       .catch(() => {});
-    setTickCount((c) => c + 1);
+    setRefreshNonce((n) => n + 1);
   }
 
   return (
@@ -87,12 +79,24 @@ function AppShell() {
                   onAddSymbol={handleAddSymbol}
                   onRemoveSymbol={handleRemoveSymbol}
                   loading={loading}
+                  liveEnabled={liveEnabled}
+                  refreshNonce={refreshNonce}
                 />
               }
             />
-            <Route path="/indexes" element={<IndexesPage tickCount={tickCount} />} />
-            <Route path="/options" element={<OptionPredictorPage tickCount={tickCount} />} />
-            <Route path="/stock/:symbol" element={<StockDetailPage tickCount={tickCount} />} />
+            <Route
+              path="/indexes"
+              element={<IndexesPage liveEnabled={liveEnabled} refreshNonce={refreshNonce} />}
+            />
+            <Route
+              path="/options"
+              element={<OptionPredictorPage liveEnabled={liveEnabled} refreshNonce={refreshNonce} />}
+            />
+            <Route path="/portfolio" element={<PortfolioPage />} />
+            <Route
+              path="/stock/:symbol"
+              element={<StockDetailPage liveEnabled={liveEnabled} refreshNonce={refreshNonce} />}
+            />
             <Route path="*" element={<Navigate to="/stocks" replace />} />
           </Routes>
         </ErrorBoundary>

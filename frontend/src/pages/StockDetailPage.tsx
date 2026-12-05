@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import {
   ArrowLeft,
@@ -12,10 +12,17 @@ import { getStockDetail } from "../api";
 import { CandlestickChart } from "../components/CandlestickChart";
 import type { OrderBlockZone, StockDetailResponse, Timeframe } from "../types";
 import { fmtFixed, fmtInr, fmtSignedPct, fmtVolume } from "../utils/format";
+import { useLivePoll } from "../utils/useLivePoll";
 
 const TIMEFRAMES: Timeframe[] = ["1m", "5m", "30m", "1d"];
 
-export function StockDetailPage({ tickCount }: { tickCount: number }) {
+export function StockDetailPage({
+  liveEnabled,
+  refreshNonce,
+}: {
+  liveEnabled: boolean;
+  refreshNonce: number;
+}) {
   const { symbol = "TATASTEEL" } = useParams();
   const navigate = useNavigate();
   const [tf, setTf] = useState<Timeframe>("5m");
@@ -29,25 +36,24 @@ export function StockDetailPage({ tickCount }: { tickCount: number }) {
     setError("");
   }, [symbol]);
 
-  useEffect(() => {
-    let cancelled = false;
-    getStockDetail(symbol, tf)
-      .then((res) => {
-        if (!cancelled) {
-          setDetail(res);
-          setLoading(false);
-        }
-      })
-      .catch((e) => {
-        if (!cancelled) {
+  const pollDetail = useCallback(
+    async (signal: AbortSignal) => {
+      try {
+        const res = await getStockDetail(symbol, tf, false, signal);
+        setDetail(res);
+        setError("");
+        setLoading(false);
+      } catch (e: any) {
+        if (e?.name !== "AbortError") {
           setError(e?.message || "Failed to load stock prediction");
           setLoading(false);
         }
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [symbol, tf, tickCount]);
+      }
+    },
+    [symbol, tf]
+  );
+
+  useLivePoll(pollDetail, [symbol, tf, refreshNonce], liveEnabled, 1000);
 
   if (loading && !detail) {
     return (

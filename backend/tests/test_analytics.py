@@ -202,3 +202,60 @@ def test_fastapi_routes_and_built_spa() -> None:
     home = client.get("/stocks")
     assert home.status_code == 200
     assert "TradePulse India" in home.text
+
+    bad_portfolio = client.post(
+        "/api/portfolio/analyze",
+        json={"holdings": [], "risk_appetite": "balanced", "primary_goal": "hold_or_exit"},
+    )
+    assert bad_portfolio.status_code == 400
+
+
+def test_portfolio_risk_scoring_engine() -> None:
+    from portfolio import _build_best_option_advice, _compute_holding_risk
+
+    mock_stock = {
+        "ltp": 150.0,
+        "volatility": {"daily_pct": 3.5, "atr_pct": 3.8, "tier": "Extreme"},
+    }
+    mock_sr = {"nearest_support": {"price": 152.0}, "nearest_resistance": {"price": 162.0}}
+    mock_ob = {
+        "nearest_demand": {"label": "1D Bullish OB", "zone_low": 144.0, "zone_high": 147.0, "status": "Fresh"},
+        "nearest_supply": {"label": "30m Bearish OB", "status": "Testing"},
+    }
+    mock_news = {"score": -40.0, "bullish_count": 0, "bearish_count": 3, "bias": "Bearish"}
+    mock_pred = {"bias_score": -25.0, "stop_loss": 141.0, "target_1": 160.0, "target_2": 168.0}
+
+    score, breakdown, reasons = _compute_holding_risk(
+        stock=mock_stock,
+        buy_price=180.0,
+        pnl_pct=-16.67,
+        weight_pct=55.0,
+        held_duration="gt_1y",
+        target_horizon="short",
+        risk_appetite="conservative",
+        order_blocks=mock_ob,
+        sr_data=mock_sr,
+        news_data=mock_news,
+        prediction=mock_pred,
+    )
+    assert score >= 75
+    assert set(breakdown.keys()) == {"news_risk", "volatility_risk", "technical_risk", "position_risk"}
+    assert reasons
+
+    advice = _build_best_option_advice(
+        symbol="TATASTEEL",
+        ltp=150.0,
+        buy_price=180.0,
+        pnl_pct=-16.67,
+        weight_pct=55.0,
+        total_risk=score,
+        target_horizon="short",
+        risk_appetite="conservative",
+        prediction=mock_pred,
+        order_blocks=mock_ob,
+        sr_data=mock_sr,
+        news_data=mock_news,
+        live_oc=None,
+    )
+    assert advice["action_tag"] == "REDUCE / HEDGE"
+    assert len(advice["alternatives"]) >= 2

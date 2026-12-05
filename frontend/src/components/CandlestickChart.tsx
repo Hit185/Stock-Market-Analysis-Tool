@@ -1,10 +1,12 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import {
   ColorType,
   CrosshairMode,
   LineStyle,
   createChart,
   type IChartApi,
+  type IPriceLine,
+  type ISeriesApi,
   type Time,
   type UTCTimestamp,
 } from "lightweight-charts";
@@ -39,14 +41,41 @@ export function CandlestickChart({
   showLevels = true,
 }: Props) {
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const chartRef = useRef<IChartApi | null>(null);
+  const candleRef = useRef<ISeriesApi<"Candlestick"> | null>(null);
+  const volRef = useRef<ISeriesApi<"Histogram"> | null>(null);
+  const priceLinesRef = useRef<IPriceLine[]>([]);
+  const lastFitLenRef = useRef<number>(0);
   const { theme } = useTheme();
 
+  // Stable signature so 1s polls don't needlessly redraw identical candles & levels.
+  const dataSig = useMemo(() => {
+    const firstTs = bars[0]?.ts || 0;
+    const last = bars[bars.length - 1];
+    return JSON.stringify([
+      bars.length,
+      firstTs,
+      last?.ts,
+      last?.close,
+      last?.volume,
+      prevClose,
+      showLevels,
+      entryPrice,
+      stopLoss,
+      target1,
+      (supports || []).slice(0, 2).map((s) => s.price),
+      (resistances || []).slice(0, 2).map((r) => r.price),
+      (orderBlocks || []).slice(0, 2).map((o) => o.midpoint),
+    ]);
+  }, [bars, prevClose, showLevels, entryPrice, stopLoss, target1, supports, resistances, orderBlocks]);
+
+  // Create chart once per container mount / height; apply theme changes smoothly.
   useEffect(() => {
     const el = containerRef.current;
     if (!el) return;
 
     const isDark = theme === "dark";
-    const chart: IChartApi = createChart(el, {
+    const chart = createChart(el, {
       height,
       layout: {
         background: { type: ColorType.Solid, color: isDark ? "#1A1A18" : "#FFFFFF" },
@@ -59,9 +88,7 @@ export function CandlestickChart({
         horzLines: { color: isDark ? "#252420" : "#F0EDE6" },
       },
       crosshair: { mode: CrosshairMode.Normal },
-      rightPriceScale: {
-        borderColor: isDark ? "#2C2A26" : "#E4E0D6",
-      },
+      rightPriceScale: { borderColor: isDark ? "#2C2A26" : "#E4E0D6" },
       timeScale: {
         borderColor: isDark ? "#2C2A26" : "#E4E0D6",
         timeVisible: true,
@@ -84,10 +111,37 @@ export function CandlestickChart({
       priceFormat: { type: "volume" },
       priceScaleId: "",
     });
-    chart.priceScale("").applyOptions({
-      scaleMargins: { top: 0.78, bottom: 0 },
-    });
+    chart.priceScale("").applyOptions({ scaleMargins: { top: 0.78, bottom: 0 } });
 
+    chartRef.current = chart;
+    candleRef.current = candleSeries;
+    volRef.current = volumeSeries;
+    priceLinesRef.current = [];
+    lastFitLenRef.current = 0;
+
+    const onResize = () => {
+      if (el) chart.applyOptions({ width: el.clientWidth });
+    };
+    window.addEventListener("resize", onResize);
+
+    return () => {
+      window.removeEventListener("resize", onResize);
+      chart.remove();
+      chartRef.current = null;
+      candleRef.current = null;
+      volRef.current = null;
+      priceLinesRef.current = [];
+    };
+  }, [theme, height]);
+
+  // Update candles & overlay price lines in-place when dataSig actually changes.
+  useEffect(() => {
+    const chart = chartRef.current;
+    const candleSeries = candleRef.current;
+    const volumeSeries = volRef.current;
+    if (!chart || !candleSeries || !volumeSeries) return;
+
+    const isDark = theme === "dark";
     const seenTs = new Set<number>();
     const candleData: Array<{ time: Time; open: number; high: number; low: number; close: number }> = [];
     const volData: Array<{ time: Time; value: number; color: string }> = [];
@@ -117,11 +171,28 @@ export function CandlestickChart({
     if (candleData.length) {
       candleSeries.setData(candleData);
       volumeSeries.setData(volData);
-      chart.timeScale().fitContent();
+      if (lastFitLenRef.current === 0 || Math.abs(candleData.length - lastFitLenRef.current) > 3) {
+        chart.timeScale().fitContent();
+        lastFitLenRef.current = candleData.length;
+      }
     }
 
+    // Clear old price lines in-place before adding updated lines
+    for (const line of priceLinesRef.current) {
+      try {
+        candleSeries.removePriceLine(line);
+      } catch {
+        // ignore already removed
+      }
+    }
+    priceLinesRef.current = [];
+
+    const addLine = (opts: Parameters<typeof candleSeries.createPriceLine>[0]) => {
+      priceLinesRef.current.push(candleSeries.createPriceLine(opts));
+    };
+
     if (typeof prevClose === "number" && Number.isFinite(prevClose) && prevClose > 0) {
-      candleSeries.createPriceLine({
+      addLine({
         price: prevClose,
         color: isDark ? "#78736A" : "#8F897E",
         lineWidth: 1,
@@ -134,7 +205,7 @@ export function CandlestickChart({
     if (showLevels) {
       (supports || []).slice(0, 2).forEach((s) => {
         if (!s || typeof s.price !== "number") return;
-        candleSeries.createPriceLine({
+        addLine({
           price: s.price,
           color: isDark ? "#22C55E" : "#0D8A5E",
           lineWidth: 1,
@@ -146,7 +217,7 @@ export function CandlestickChart({
 
       (resistances || []).slice(0, 2).forEach((r) => {
         if (!r || typeof r.price !== "number") return;
-        candleSeries.createPriceLine({
+        addLine({
           price: r.price,
           color: isDark ? "#F25C5C" : "#CF3636",
           lineWidth: 1,
@@ -159,7 +230,7 @@ export function CandlestickChart({
       (orderBlocks || []).slice(0, 2).forEach((ob) => {
         if (!ob || typeof ob.midpoint !== "number") return;
         const isBull = ob.type === "bullish";
-        candleSeries.createPriceLine({
+        addLine({
           price: ob.midpoint,
           color: isBull ? "#F59E0B" : "#D97706",
           lineWidth: 1,
@@ -170,7 +241,7 @@ export function CandlestickChart({
       });
 
       if (typeof entryPrice === "number" && entryPrice > 0) {
-        candleSeries.createPriceLine({
+        addLine({
           price: entryPrice,
           color: "#D97706",
           lineWidth: 2,
@@ -180,7 +251,7 @@ export function CandlestickChart({
         });
       }
       if (typeof stopLoss === "number" && stopLoss > 0) {
-        candleSeries.createPriceLine({
+        addLine({
           price: stopLoss,
           color: isDark ? "#F25C5C" : "#CF3636",
           lineWidth: 2,
@@ -190,7 +261,7 @@ export function CandlestickChart({
         });
       }
       if (typeof target1 === "number" && target1 > 0) {
-        candleSeries.createPriceLine({
+        addLine({
           price: target1,
           color: isDark ? "#22C55E" : "#0D8A5E",
           lineWidth: 2,
@@ -200,17 +271,7 @@ export function CandlestickChart({
         });
       }
     }
-
-    const onResize = () => {
-      if (el) chart.applyOptions({ width: el.clientWidth });
-    };
-    window.addEventListener("resize", onResize);
-
-    return () => {
-      window.removeEventListener("resize", onResize);
-      chart.remove();
-    };
-  }, [bars, prevClose, height, theme, supports, resistances, orderBlocks, entryPrice, stopLoss, target1, showLevels]);
+  }, [dataSig, theme]);
 
   return <div ref={containerRef} className="w-full" />;
 }
